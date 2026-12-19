@@ -14,7 +14,7 @@ fn run(args: &[&str]) -> Ran {
     Ran { code: o.status.code(), out: String::from_utf8_lossy(&o.stdout).into_owned(), err: String::from_utf8_lossy(&o.stderr).into_owned() }
 }
 
-const SUBCOMMANDS: [&str; 11] = ["info", "convert", "eval", "cat", "check", "run", "commands", "functions", "mcp", "send", "sandbox-check"];
+const SUBCOMMANDS: [&str; 12] = ["info", "convert", "eval", "cat", "check", "run", "commands", "functions", "mcp", "send", "vba", "sandbox-check"];
 
 /// A usage error: exit 2, nothing on stdout, `error:` and the offending argument on stderr.
 fn usage_error(args: &[&str], names: &str) {
@@ -43,7 +43,7 @@ fn every_subcommand_answers_help_and_version_on_stdout() {
 
 #[test]
 fn an_unknown_option_is_refused_by_name_in_every_subcommand() {
-    for sub in ["info", "convert", "eval", "cat", "check", "run", "commands", "functions", "mcp", "send", "sandbox-check"] {
+    for sub in SUBCOMMANDS {
         usage_error(&[sub, "--no-such-option"], "--no-such-option");
     }
     // An option of another subcommand is not this one's.

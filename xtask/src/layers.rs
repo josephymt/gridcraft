@@ -31,6 +31,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("pdf", Class::Layer(0)),
     // The confined launcher for helper processes; the Python worker and the apps use it.
     ("sandbox", Class::Layer(0)),
+    ("vba", Class::Layer(0)),
     ("formula", Class::Layer(1)),
     ("dax", Class::Layer(1)),
     ("functions", Class::Layer(1)),
@@ -65,7 +66,7 @@ fn intra_layer_allowed(from: &str, to: &str) -> bool {
 /// Format crates may only depend on these workspace crates (on top of the layer rule), so a
 /// file format never pulls in calculation or engine code. `math` converts equations to and from
 /// OMML.
-pub const FORMAT_ALLOWED: &[(&str, &[&str])] = &[("xlsx", &["core", "formula", "math", "model"])];
+pub const FORMAT_ALLOWED: &[(&str, &[&str])] = &[("xlsx", &["core", "formula", "math", "model", "vba"])];
 
 /// External crates that constitute a UI toolkit / windowing dependency.
 /// Entries ending in `*` are prefixes.

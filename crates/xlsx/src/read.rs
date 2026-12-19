@@ -674,19 +674,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         wb.props.company = x.child("Company").map(|e| e.text.clone()).unwrap_or_default();
     }
 
-    // A VBA project is carried through unchanged: GridCraft never runs macros, but preserving the
-    // binary keeps macro-enabled workbooks from being silently stripped on save.
-    if let Some(r) = find_rel(&wb_rels, "vbaProject").cloned() {
-        match cx.pkg.read(&r.target) {
-            Ok(Some(data)) => {
-                wb.vba_project = Some(data.into());
-                cx.warn("macros (VBA project) were kept but not executed");
-            }
-            Ok(None) => cx.warn("macros (VBA project) reference a missing part and were dropped"),
-            Err(IoError::TooLarge(m)) => return Err(IoError::TooLarge(m)),
-            Err(e) => cx.warn(format!("macros (VBA project) could not be read and were dropped: {e}")),
-        }
-    }
+    read_vba_project(&mut cx, &mut wb, &wb_rels)?;
     let (preserved, custom_properties) =
         kept.workbook(&mut cx, &wb_part, data_model.as_deref(), &wb_xml, &file_to_model, libreoffice_ref_syntax.is_some());
     wb.preserved = preserved;
@@ -709,6 +697,30 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         cx.report.warn_first(warning);
     }
     Ok((wb, cx.report))
+}
+
+/// Extracts VBA modules from `xl/vbaProject.bin` while keeping the raw CFB blob intact for
+/// lossless `.xlsm` round-trip. Loaded workbooks always start `Untrusted`.
+fn read_vba_project(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<(), IoError> {
+    let Some(r) = find_rel(wb_rels, "vbaProject").cloned() else {
+        return Ok(());
+    };
+    match cx.pkg.read(&r.target) {
+        Ok(Some(data)) => {
+            let (proj, err) = gridcraft_vba::VbaProject::from_ovba_lenient(data);
+            wb.vba_project = Some(Arc::new(proj));
+            wb.macro_trust = gridcraft_vba::MacroTrust::Untrusted;
+            if let Some(e) = err {
+                cx.warn(format!("macros (VBA project) were kept ({e}) and are not executed"));
+            } else {
+                cx.warn("macros (VBA project) were kept; untrusted macros are not executed");
+            }
+        }
+        Ok(None) => cx.warn("macros (VBA project) reference a missing part and were dropped"),
+        Err(IoError::TooLarge(m)) => return Err(IoError::TooLarge(m)),
+        Err(e) => cx.warn(format!("macros (VBA project) could not be read and were dropped: {e}")),
+    }
+    Ok(())
 }
 
 /// Strips a sheet qualifier (`'My Sheet'!$A$1` → `$A$1`).

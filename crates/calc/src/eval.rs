@@ -294,6 +294,10 @@ pub trait Host {
     }
     /// Called when a formula's evaluation runs past the stack budget.
     fn stack_exhausted(&mut self) {}
+    /// Compiled VBA UDF cache for the active recalculation pass, if the workbook has a VBA project.
+    fn vba_udf_cache(&mut self) -> Option<Arc<crate::vba_udf::VbaUdfCache>> {
+        None
+    }
 }
 
 pub struct Evaluator<'h> {

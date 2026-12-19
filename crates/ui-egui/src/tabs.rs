@@ -494,11 +494,27 @@ pub fn status_bar(app: &mut SheetApp, ui: &mut Ui) {
                     text(ui, egui::RichText::new(app.ui.language.tr(label)).font(theme::ui_font(12.5)).color(t.text_dim));
                 }
                 crate::macro_ui::status(app, ui);
-                if let Some(d) = app.session.active() {
-                    if d.wb.vba_project.is_some() {
-                        ui.add_space(12.0);
-                        text(ui, egui::RichText::new("Macros preserved (not executed)").font(theme::ui_font(12.5)).color(t.danger));
+                if let Some(trusted) = app.session.active().and_then(|d| d.wb.vba_project.as_ref().map(|_| d.wb.is_macros_trusted())) {
+                    ui.add_space(12.0);
+                    let (label, color, tip) = if trusted {
+                        ("VBA macros enabled", t.accent, "Open the VBA module viewer and editor")
+                    } else {
+                        ("Macros preserved (not executed)", t.danger, "View VBA modules or enable macros")
+                    };
+                    let resp = ui
+                        .add(
+                            egui::Label::new(egui::RichText::new(label).font(theme::ui_font(12.5)).color(color))
+                                .selectable(false)
+                                .sense(Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(app.ui.language.tr(tip));
+                    if resp.clicked() {
+                        crate::vba_ui::open_editor(app);
                     }
+                    resp.context_menu(|ui| status_bar_menu(app, ui));
+                }
+                if let Some(d) = app.session.active() {
                     if d.wb.calc.mode == gridcraft_engine::model::CalcMode::Manual {
                         ui.add_space(12.0);
                         text(ui, egui::RichText::new(app.ui.language.tr("Calculate")).font(theme::ui_font(12.5)).color(t.text_dim));

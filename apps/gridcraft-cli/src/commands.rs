@@ -5,7 +5,7 @@ use std::path::Path;
 use gridcraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::args::{CatArgs, Command, ConvertArgs, EvalArgs, FunctionsArgs, InfoArgs, ListArgs, McpArgs, RunArgs, RunStep, SendArgs};
+use crate::args::{CatArgs, Command, ConvertArgs, EvalArgs, FunctionsArgs, InfoArgs, ListArgs, McpArgs, RunArgs, RunStep, SendArgs, VbaArgs};
 use crate::error::{CliError, unicode};
 use crate::script::parse_command;
 use crate::{Io, check, errln, outln, sandbox_check};
@@ -22,6 +22,7 @@ pub(crate) fn dispatch(command: Command, io: &mut Io) -> Result<i32, CliError> {
         Command::Functions(a) => functions(&a, io),
         Command::Mcp(a) => mcp(&a, io),
         Command::Send(a) => send(&a, io),
+        Command::Vba(a) => vba(&a, io),
         Command::Check(a) => return check::run(&a, io),
         Command::SandboxCheck(a) => return sandbox_check::run(&a, io),
     }
@@ -470,6 +471,63 @@ fn send(a: &SendArgs, io: &mut Io) -> Result<(), CliError> {
     let params = a.params.clone().unwrap_or_else(|| json!({}));
     let v = control_window(&a.port).map_err(CliError::engine)?.call(&a.method, params).map_err(CliError::engine)?;
     outln!(io, "{}", pretty(&v));
+    Ok(())
+}
+
+fn vba(a: &VbaArgs, io: &mut Io) -> Result<(), CliError> {
+    let s = open(io, &a.file)?;
+    let d = s.doc().map_err(CliError::engine)?;
+    let Some(vba) = d.wb.vba_project.as_ref() else {
+        if a.json {
+            outln!(io, "{}", pretty(&json!({"hasVbaProject": false, "rawBytes": 0, "modules": []})));
+        } else {
+            outln!(io, "No VBA project found.");
+        }
+        return Ok(());
+    };
+    let filtered: Vec<_> = vba
+        .modules
+        .iter()
+        .filter(|m| a.module.as_ref().is_none_or(|want| m.name.eq_ignore_ascii_case(want)))
+        .collect();
+    if let Some(want) = &a.module
+        && filtered.is_empty()
+    {
+        return Err(CliError::engine(format!("VBA module `{want}` not found")));
+    }
+    if a.json {
+        let mods: Vec<Value> = filtered
+            .iter()
+            .map(|m| {
+                let kind = match m.kind {
+                    gridcraft_engine::model::ModuleKind::Standard => "standard",
+                    gridcraft_engine::model::ModuleKind::Document => "document",
+                };
+                json!({"name": m.name, "streamName": m.stream_name, "kind": kind, "source": m.source})
+            })
+            .collect();
+        outln!(io, "{}", pretty(&json!({"hasVbaProject": true, "rawBytes": vba.raw_bin.len(), "modules": mods})));
+        return Ok(());
+    }
+    let show_source = a.dump || a.module.is_some();
+    if !show_source {
+        outln!(io, "VBA project ({} bytes, {} modules):", vba.raw_bin.len(), vba.modules.len());
+        for m in &filtered {
+            let kind = match m.kind {
+                gridcraft_engine::model::ModuleKind::Standard => "Standard",
+                gridcraft_engine::model::ModuleKind::Document => "Document",
+            };
+            outln!(io, "  {} [{kind}] ({} lines)", m.name, m.source.lines().count());
+        }
+        return Ok(());
+    }
+    for (idx, m) in filtered.iter().enumerate() {
+        if idx > 0 {
+            outln!(io, "");
+        }
+        outln!(io, "' === {} ({:?}) ===", m.name, m.kind);
+        outln!(io, "{}", m.source.trim_end_matches('\n'));
+    }
     Ok(())
 }
 

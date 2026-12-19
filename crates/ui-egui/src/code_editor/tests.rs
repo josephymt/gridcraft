@@ -100,6 +100,28 @@ fn latex_tokens() {
 }
 
 #[test]
+fn vba_tokens() {
+    assert!(VBA_KEYWORDS.is_sorted(), "VBA_KEYWORDS must stay sorted for binary_search");
+    assert!(VBA_BUILTINS.is_sorted(), "VBA_BUILTINS must stay sorted for binary_search");
+    let s = spans("Sub Hello()\n    Range(\"A1\").Value = 42 ' answer\n    MsgBox \"Hi \"\"Bob\"\"\"\n    Rem note\nEnd Sub", Lang::Vba);
+    assert_eq!(
+        s,
+        vec![
+            ("Sub", Token::Keyword),
+            ("Range", Token::Builtin),
+            ("\"A1\"", Token::String),
+            ("42", Token::Number),
+            ("' answer", Token::Comment),
+            ("MsgBox", Token::Builtin),
+            ("\"Hi \"\"Bob\"\"\"", Token::String),
+            ("Rem note", Token::Comment),
+            ("End", Token::Keyword),
+            ("Sub", Token::Keyword),
+        ]
+    );
+}
+
+#[test]
 fn hostile_input_never_panics_and_spans_stay_on_char_boundaries() {
     let inputs = [
         "",
@@ -123,7 +145,7 @@ fn hostile_input_never_panics_and_spans_stay_on_char_boundaries() {
         "____",
     ];
     for text in inputs {
-        for lang in [Lang::Python, Lang::Latex, Lang::Plain] {
+        for lang in [Lang::Python, Lang::Latex, Lang::Vba, Lang::Plain] {
             let mut last = 0;
             for (r, _) in highlight(text, lang) {
                 assert!(r.start >= last && r.start <= r.end && r.end <= text.len(), "{text:?} {lang:?} {r:?}");

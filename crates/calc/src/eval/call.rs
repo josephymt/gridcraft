@@ -343,6 +343,7 @@ impl<'h> Evaluator<'h> {
             let missing = if self.track_unavailable { CellError::UnavailableFunction } else { CellError::Name };
             return match self.name_or_error(name, missing) {
                 Ev::L(l) => self.apply_lambda(&l, args),
+                Ev::V(Value::Error(x)) if x == missing => self.try_vba_udf(name, args).unwrap_or_else(|| err(x)),
                 Ev::V(Value::Error(x)) => err(x),
                 _ => err(CellError::Name),
             };
@@ -519,6 +520,34 @@ impl<'h> Evaluator<'h> {
         }
         let u = n.to_ascii_uppercase();
         gridcraft_functions::lookup(&u).map(|_| u)
+    }
+
+    fn try_vba_udf(&mut self, name: &str, args: &[Expr]) -> Option<Ev> {
+        let cache = self
+            .host
+            .vba_udf_cache()
+            .or_else(|| self.host.workbook().vba_project.as_deref().map(|proj| Arc::new(crate::vba_udf::VbaUdfCache::compile(proj))))?;
+        let spec = cache.registry.lookup(name)?;
+        if !self.host.workbook().is_macros_trusted() {
+            return Some(err(CellError::Blocked));
+        }
+        if !spec.accepts(args.len()) {
+            return Some(err(CellError::Value));
+        }
+        let mut evaluated = Vec::with_capacity(args.len());
+        for a in args {
+            if matches!(a, Expr::Missing) {
+                evaluated.push(Value::Empty);
+            } else {
+                let ev = self.eval(a);
+                evaluated.push(self.deref(ev));
+            }
+        }
+        let values = evaluated.iter().fold(0u64, |n, v| n.saturating_add(if let Value::Array(x) = v { x.data.len() as u64 } else { 1 }));
+        if !self.spend(values) {
+            return Some(err(CellError::Calc));
+        }
+        Some(Ev::V(crate::vba_udf::eval_vba_udf(&cache, self.host.workbook(), self.sheet, name, &evaluated)))
     }
 }
 

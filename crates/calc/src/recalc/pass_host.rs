@@ -101,6 +101,8 @@ pub(super) struct PassHost<'a> {
     /// of going through `name_lookup`, whose index would cost a String and a hash insert per defined
     /// name at each call.
     pub(super) one_shot: bool,
+    /// Lazily compiled VBA project cache for worksheet UDF calls during this pass.
+    vba_cache: Option<Option<std::sync::Arc<crate::vba_udf::VbaUdfCache>>>,
 }
 
 impl<'a> PassHost<'a> {
@@ -146,6 +148,7 @@ impl<'a> PassHost<'a> {
             python: HashMap::default(),
             name_lookup: NameLookup::default(),
             one_shot: false,
+            vba_cache: None,
         }
     }
 
@@ -872,5 +875,13 @@ impl Host for PassHost<'_> {
         x ^= x >> 27;
         *self.rng = x;
         (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn vba_udf_cache(&mut self) -> Option<std::sync::Arc<crate::vba_udf::VbaUdfCache>> {
+        if let Some(cached) = &self.vba_cache {
+            return cached.clone();
+        }
+        let built = self.wb.vba_project.as_deref().map(|proj| std::sync::Arc::new(crate::vba_udf::VbaUdfCache::compile(proj)));
+        self.vba_cache = Some(built.clone());
+        built
     }
 }

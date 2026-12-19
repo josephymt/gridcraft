@@ -806,6 +806,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cfb"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e248fafff4fe4ec504973c4f6789f29f1b5d5131f2999949abba8e661275d197"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
+]
+
+[[package]]
 name = "cfg-expr"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2774,6 +2785,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fnv"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
+
+[[package]]
 name = "foldhash"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3163,6 +3180,7 @@ dependencies = [
  "gridcraft-functions",
  "gridcraft-model",
  "gridcraft-numfmt",
+ "gridcraft-vba",
  "log",
 ]
 
@@ -3189,6 +3207,7 @@ dependencies = [
  "gridcraft-engine",
  "gridcraft-mcp",
  "gridcraft-sandbox",
+ "gridcraft-vba",
  "log",
  "quick-xml 0.42.0",
  "serde_json",
@@ -3236,6 +3255,7 @@ dependencies = [
  "gridcraft-model",
  "gridcraft-numfmt",
  "gridcraft-pdf",
+ "gridcraft-vba",
  "gridcraft-xlsx",
  "image",
  "log",
@@ -3298,6 +3318,7 @@ dependencies = [
  "gridcraft-core",
  "gridcraft-formula",
  "gridcraft-math",
+ "gridcraft-vba",
  "serde",
  "serde_json",
  "sha1 0.11.0",
@@ -3370,6 +3391,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gridcraft-vba"
+version = "0.20.0"
+dependencies = [
+ "cfb",
+ "chrono",
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "gridcraft-web"
 version = "0.20.0"
 dependencies = [
@@ -3408,6 +3440,7 @@ dependencies = [
  "gridcraft-functions",
  "gridcraft-math",
  "gridcraft-model",
+ "gridcraft-vba",
  "quick-xml 0.42.0",
  "serde_json",
  "sha2 0.11.1",

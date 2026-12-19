@@ -1035,7 +1035,7 @@ fn vba_project_roundtrip() {
     // carries the macro-enabled content type plus the vbaProject relationship.
     let vba = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 fake OLE2 vbaProject".to_vec();
     let mut wb = Workbook::new();
-    wb.vba_project = Some(vba.clone().into());
+    wb.vba_project = Some(gridcraft_vba::VbaProject::from_raw_only(vba.clone()).into());
     let bytes = write_xlsx(&wb).unwrap();
     assert_eq!(write_xlsx(&wb).unwrap(), bytes, "output is deterministic");
 
@@ -1054,13 +1054,32 @@ fn vba_project_roundtrip() {
     assert!(rels.contains("relationships/vbaProject"), "vbaProject relationship: {rels}");
 
     let (back, rep) = read_xlsx(&bytes).unwrap();
-    assert_eq!(back.vba_project.as_deref(), Some(&vba), "vbaProject survives the read");
+    assert_eq!(back.vba_project.as_ref().map(|p| &p.raw_bin), Some(&vba), "vbaProject survives the read");
     assert!(rep.warnings.iter().any(|w| w.contains("not executed")), "{:?}", rep.warnings);
 
     // A workbook without macros stays macro-free and free of VBA warnings.
     let (plain, rp) = read_xlsx(&write_xlsx(&Workbook::new()).unwrap()).unwrap();
     assert_eq!(plain.vba_project, None);
     assert!(rp.warnings.iter().all(|w| !w.contains("VBA")), "{:?}", rp.warnings);
+}
+
+#[test]
+fn vba_project_ovba_module_extraction_and_roundtrip() {
+    let mod1 = "Public Function AddOne(x As Long) As Long\n    AddOne = x + 1\nEnd Function\n";
+    let bin = gridcraft_vba::build_ovba_project_bin(&[("Module1", mod1)]).unwrap();
+    let proj = gridcraft_vba::VbaProject::from_ovba_bytes(bin.clone()).unwrap();
+    let mut wb = Workbook::new();
+    wb.vba_project = Some(proj.into());
+    let xlsm_bytes = write_xlsx(&wb).unwrap();
+
+    let (back, rep) = read_xlsx(&xlsm_bytes).unwrap();
+    let back_vba = back.vba_project.as_ref().expect("extracted VBA project");
+    assert_eq!(back_vba.raw_bin, bin);
+    assert_eq!(back_vba.modules.len(), 1);
+    assert_eq!(back_vba.modules[0].name, "Module1");
+    assert_eq!(back_vba.modules[0].source, mod1);
+    assert_eq!(back.macro_trust, gridcraft_vba::MacroTrust::Untrusted);
+    assert!(rep.warnings.iter().any(|w| w.contains("not executed")), "{:?}", rep.warnings);
 }
 
 #[test]

@@ -5735,7 +5735,7 @@ fn image_cell(s: &Session, id: u32) -> Option<CellRef> {
 fn undo_steps_share_picture_and_macro_bytes() {
     let mut s = s();
     s.execute("insert.picture", json!({"base64": crate::io::base64_encode(&tiny_png()), "at": "C3"})).unwrap();
-    std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb).vba_project = Some(b"vba".to_vec().into());
+    std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb).vba_project = Some(gridcraft_model::VbaProject::from_raw_only(b"vba".to_vec()).into());
     for i in 1..=3 {
         s.execute("cell.set", json!({"cell": format!("A{i}"), "input": i.to_string()})).unwrap();
     }

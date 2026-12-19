@@ -483,12 +483,15 @@ pub struct Workbook {
     /// which holds unmodelled parts), so it is saved to JSON as well as to XLSX.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub phonetics: Vec<PhoneticString>,
-    /// VBA project (`xl/vbaProject.bin`) carried through unchanged. GridCraft does not run
-    /// macros; the blob is preserved so that saving a macro-enabled workbook never destroys the
-    /// macros it arrived with. base64 in JSON. `None` = the workbook has no macros. Shared, so a
-    /// copy of the workbook (every edit's undo step) doesn't copy it.
-    #[serde(default, with = "crate::b64::opt")]
-    pub vba_project: Option<Arc<Vec<u8>>>,
+    /// VBA project (`xl/vbaProject.bin`) with preserved raw bytes and extracted modules.
+    /// base64 of `raw_bin` in JSON. `None` = the workbook has no VBA macros. Shared via `Arc`,
+    /// so workbook clones for undo steps share the payload.
+    #[serde(default, with = "crate::b64::opt_vba")]
+    pub vba_project: Option<Arc<gridcraft_vba::VbaProject>>,
+    /// Execution trust state for VBA macros and UDFs. Defaults to `Untrusted` on file load and
+    /// is never serialized into workbook JSON.
+    #[serde(skip)]
+    pub macro_trust: gridcraft_vba::MacroTrust,
     /// Field separator of the CSV this workbook was read from, so saving it as CSV writes the same
     /// separator back (a `;` file stays a `;` file). `None` = not read from CSV: CSV saves use `,`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -868,6 +871,7 @@ impl Workbook {
             preserved_table_styles: None,
             phonetics: vec![],
             vba_project: None,
+            macro_trust: gridcraft_vba::MacroTrust::Untrusted,
             csv_delimiter: None,
             macros: crate::macros::Macros::default(),
             macros_read: vec![],
@@ -879,6 +883,14 @@ impl Workbook {
             region: gridcraft_core::region::default_region(),
             source_path: None,
         }
+    }
+    /// Whether VBA macros and UDFs in this workbook are trusted to execute.
+    pub fn is_macros_trusted(&self) -> bool {
+        self.macro_trust == gridcraft_vba::MacroTrust::Trusted
+    }
+    /// Sets the VBA macro execution trust state for this workbook.
+    pub fn set_macro_trust(&mut self, trust: gridcraft_vba::MacroTrust) {
+        self.macro_trust = trust;
     }
     /// The defined names for writing. Every write to them goes through here, which moves
     /// [`Workbook::names_revision`] first; the guard parses the changed definitions when dropped.

@@ -27,6 +27,7 @@ gridcraft-ui-egui = { path = "crates/ui-egui" }
 gridcraft-mcp = { path = "crates/mcp" }
 gridcraft-pdf = { path = "crates/pdf" }
 gridcraft-math = { path = "crates/math" }
+gridcraft-vba = { path = "crates/vba" }
 # Every craft-libs crate (craft-update, craft-window and the file-format crates here, craft-ui in
 # ui-egui, craft-print in the app, craft-web-api and craft-web-host in the web app) comes from one
 # craft-libs revision.
@@ -77,6 +78,7 @@ rayon = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 quick-xml = "0.42"
 zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
+cfb = "0.17"
 sha2 = { version = "0.11", default-features = false }
 # Verifying SHA-1 iterated protection hashes (`crates/model/src/password.rs`).
 sha1 = { version = "0.11", default-features = false }

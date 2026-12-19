@@ -77,10 +77,12 @@ pub mod params;
 pub(crate) mod special;
 pub(crate) mod stat;
 pub(crate) mod text;
+pub mod udf;
 pub(crate) mod util;
 
 pub use ets::Timeline;
 pub use stat::{aggregate_values, aggregate_values_k};
+pub use udf::{UdfRegistry, UdfSpec};
 
 /// The numbers `SUM` adds from `args`, in order, with its coercion and error rules: numbers in a
 /// reference or array count, text and booleans there are skipped, a typed scalar is coerced.

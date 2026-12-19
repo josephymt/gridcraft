@@ -394,7 +394,8 @@ fn feedback_from_opening_a_workbook_shows_in_its_new_window() {
     desk.frames(2);
     let book1 = desk.window_of(0);
     let mut wb = gridcraft_engine::model::Workbook::new();
-    wb.vba_project = Some(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 fake OLE2 vbaProject".to_vec().into());
+    wb.vba_project =
+        Some(gridcraft_engine::model::VbaProject::from_raw_only(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 fake OLE2 vbaProject".to_vec()).into());
     let b64 = gridcraft_engine::io::base64_encode(&gridcraft_engine::io::save_bytes(&wb, "macros.xlsm").unwrap());
     desk.frame_with(|app, _| {
         // A script opening the file on the session, then the interface reporting on it.

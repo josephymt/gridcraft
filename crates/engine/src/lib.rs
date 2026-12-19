@@ -27,6 +27,7 @@ pub mod record;
 pub mod sample;
 pub mod selection;
 pub mod tables;
+pub mod vba_host;
 pub mod windows;
 
 use std::collections::HashMap;
@@ -46,6 +47,7 @@ pub use gridcraft_functions as functions;
 pub use gridcraft_math as math;
 pub use gridcraft_model as model;
 pub use gridcraft_numfmt as numfmt;
+pub use gridcraft_vba as vba;
 pub use selection::Selection;
 pub use windows::{Target, TargetGuard, WindowState, WindowView};
 
@@ -611,11 +613,24 @@ pub struct Session {
     /// Measures cell text for AutoFit Column Width. Without it (CLI, MCP) AutoFit uses
     /// [`cmd::format::approx_text_width`].
     pub text_width: Option<TextWidth>,
+    /// Re-entrancy guard set while a VBA macro or event handler is running, so cell mutations
+    /// inside `Worksheet_Change` never recurse infinitely.
+    pub(crate) in_vba_event: bool,
+    /// Inverted `Application.EnableEvents` flag so `Session::default()` starts with events on.
+    vba_events_disabled: bool,
 }
 
 impl Session {
     pub fn new() -> Session {
         Session::default()
+    }
+    /// Whether VBA workbook/worksheet events (`Workbook_Open`, `Worksheet_Change`) are enabled.
+    pub fn vba_enable_events(&self) -> bool {
+        !self.vba_events_disabled
+    }
+    /// Sets `Application.EnableEvents` for this session.
+    pub fn set_vba_enable_events(&mut self, enabled: bool) {
+        self.vba_events_disabled = !enabled;
     }
     pub fn documents(&self) -> &[DocState] {
         &self.docs
@@ -664,9 +679,17 @@ impl Session {
     /// Opens a workbook in a new window, which becomes the active one.
     pub fn add_document(&mut self, d: DocState) -> usize {
         let uid = d.uid;
+        let run_open = d.wb.is_macros_trusted() && d.wb.vba_project.is_some();
         self.docs.push(d);
         let w = self.push_window(uid);
         self.activate_window(w);
+        if run_open
+            && let Ok(messages) = cmd::extra::fire_workbook_open(self, false)
+        {
+            for msg in messages {
+                self.ui_requests.push(UiRequest::Message(msg.prompt));
+            }
+        }
         self.docs.len() - 1
     }
     /// Closes a workbook and its windows; the most recently active remaining window comes forward.
