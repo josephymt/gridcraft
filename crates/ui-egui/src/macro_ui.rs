@@ -168,6 +168,14 @@ pub fn note_result(app: &mut SheetApp, id: &str, params: &Json, v: &Json) {
         app.macros.debug_result = Some(v.clone());
         return;
     }
+    if id == "vba.run" {
+        crate::vba_ui::handle_vba_run_result(app, params, v);
+        return;
+    }
+    if id == "vba.trust" {
+        crate::vba_ui::enqueue_messages_from_json(app, v);
+        return;
+    }
     if id != "macro.run" {
         return;
     }
@@ -309,6 +317,8 @@ pub enum Kind {
     Macro,
     /// An Automate script (`automate.*`).
     Script,
+    /// A public VBA `Sub` procedure (`vba.*`).
+    Vba,
 }
 
 impl Kind {
@@ -316,6 +326,15 @@ impl Kind {
         match self {
             Kind::Macro => "macro",
             Kind::Script => "script",
+            Kind::Vba => "vba",
+        }
+    }
+
+    fn from_key(key: Option<&str>) -> Self {
+        match key {
+            Some("script") => Kind::Script,
+            Some("vba") => Kind::Vba,
+            _ => Kind::Macro,
         }
     }
 }
@@ -328,10 +347,23 @@ pub struct Entry {
     pub description: String,
     pub shortcut: Option<String>,
     pub steps: u64,
+    /// Containing VBA module name for [`Kind::Vba`] rows.
+    pub module: Option<String>,
 }
 
-/// The Macros dialog's rows: the workbook's macros, then its Automate scripts (from
-/// `view.macros`, kept in the dialog's result), and whether the file carries a VBA project.
+/// Formats how an [`Entry`] appears in the Macros dialog list.
+pub fn entry_label(e: &Entry) -> String {
+    match (e.kind, &e.shortcut) {
+        (Kind::Macro, Some(k)) => format!("{}    {k}", e.name),
+        (Kind::Macro, None) => e.name.clone(),
+        (Kind::Script, _) => format!("{}    (script, {} step{})", e.name, e.steps, if e.steps == 1 { "" } else { "s" }),
+        (Kind::Vba, _) => format!("{}    (VBA · {})", e.name, e.module.as_deref().unwrap_or("Module")),
+    }
+}
+
+/// The Macros dialog's rows: the workbook's macros, its Automate scripts (from `view.macros`, kept
+/// in the dialog's result), its public VBA `Sub`s (from `vba.list`), and whether the file carries
+/// a VBA project.
 pub fn entries(app: &SheetApp, d: &Dialog) -> (Vec<Entry>, bool) {
     let mut out: Vec<Entry> = app
         .session
@@ -346,11 +378,12 @@ pub fn entries(app: &SheetApp, d: &Dialog) -> (Vec<Entry>, bool) {
                     description: m.description.clone(),
                     shortcut: m.shortcut.clone(),
                     steps: m.step_count() as u64,
+                    module: None,
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let mut vba = false;
+    let mut vba = app.session.active().is_some_and(|doc| doc.wb.vba_project.is_some());
     for it in d.result.as_ref().and_then(Json::as_array).into_iter().flatten() {
         if it.get("kind").and_then(Json::as_str) == Some("vba") {
             vba = true;
@@ -358,9 +391,38 @@ pub fn entries(app: &SheetApp, d: &Dialog) -> (Vec<Entry>, bool) {
         }
         let Some(name) = it.get("name").and_then(Json::as_str) else { continue };
         let steps = it.get("steps").and_then(Json::as_u64).unwrap_or(0);
-        out.push(Entry { name: name.to_string(), kind: Kind::Script, description: String::new(), shortcut: None, steps });
+        out.push(Entry { name: name.to_string(), kind: Kind::Script, description: String::new(), shortcut: None, steps, module: None });
+    }
+    if let Some(vba_json) = d.values.get("vbaList") {
+        let vba_data = crate::vba_ui::parse_vba_list(vba_json);
+        if vba_data.has_project {
+            vba = true;
+        }
+        for sub in vba_data.subs {
+            let desc = if sub.module.is_empty() { "VBA macro".to_string() } else { format!("VBA macro in module {}", sub.module) };
+            out.push(Entry {
+                name: sub.name,
+                kind: Kind::Vba,
+                description: desc,
+                shortcut: None,
+                steps: 0,
+                module: Some(sub.module),
+            });
+        }
     }
     (out, vba)
+}
+
+fn refresh_dialog_lists(app: &mut SheetApp, d: &mut Dialog) {
+    d.result = app.session.run("view.macros", json!({})).ok();
+    match app.session.run("vba.list", json!({})) {
+        Ok(v) => {
+            d.values.insert("vbaList".into(), v);
+        }
+        Err(_) => {
+            d.values.remove("vbaList");
+        }
+    }
 }
 
 /// The Macros dialog (View › Macros, Automate › Macros, Alt+F8). Its result holds `view.macros`
@@ -368,10 +430,22 @@ pub fn entries(app: &SheetApp, d: &Dialog) -> (Vec<Entry>, bool) {
 pub fn open_dialog(app: &mut SheetApp, params: &Json) -> Dialog {
     let names = macro_list(app);
     let first = app.macros.recent.iter().find(|r| names.iter().any(|(n, ..)| n.eq_ignore_ascii_case(r))).cloned();
-    let name = params["name"].as_str().map(str::to_string).or(first).or_else(|| names.first().map(|m| m.0.clone())).unwrap_or_default();
+    let mut name = params["name"].as_str().map(str::to_string).or(first).or_else(|| names.first().map(|m| m.0.clone())).unwrap_or_default();
+    let mut kind = "macro";
     let doc = app.session.active().map_or(0, |d| d.uid);
-    let mut d = Dialog::custom("macros", "Macros", json!({"name": name, "kind": "macro", "doc": doc}));
-    d.result = app.session.run("view.macros", json!({})).ok();
+    let mut d = Dialog::custom("macros", "Macros", json!({"name": name, "kind": kind, "doc": doc}));
+    refresh_dialog_lists(app, &mut d);
+    if name.is_empty()
+        && let Some(vba_json) = d.values.get("vbaList")
+    {
+        let vba_data = crate::vba_ui::parse_vba_list(vba_json);
+        if let Some(sub) = vba_data.subs.first() {
+            name = sub.name.clone();
+            kind = "vba";
+            d.values.insert("name".into(), json!(name));
+            d.values.insert("kind".into(), json!(kind));
+        }
+    }
     d
 }
 
@@ -385,148 +459,213 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
         *open = false;
         return;
     }
-    // Scripts can change while the dialog is open (Delete): read them again when the workbook does.
+    // Scripts and VBA modules can change while the dialog is open: refresh when the workbook does.
     let rev = app.session.active().map(|doc| doc.revision).unwrap_or(0);
     if d.values.get("revision").and_then(Json::as_u64) != Some(rev) {
-        d.result = app.session.run("view.macros", json!({})).ok();
+        refresh_dialog_lists(app, d);
         d.values.insert("revision".into(), json!(rev));
     }
     if d.values.get("options").and_then(Json::as_bool) == Some(true) {
         options(app, ui, d);
         return;
     }
-    // Scripts that came with a file stay disabled until the user trusts the workbook (#2178).
-    let untrusted = d
-        .result
-        .as_ref()
-        .and_then(Json::as_array)
-        .is_some_and(|items| items.iter().any(|it| it.get("trusted").and_then(Json::as_bool) == Some(false)));
-    if untrusted {
-        ui.horizontal(|ui| {
-            ui.weak("Scripts in this workbook came from a file and are disabled.");
-            if ui.button("Trust Scripts").on_hover_text("Let this workbook's scripts run for the rest of this session").clicked() {
-                let _ = app.run("automate.trustScripts", json!({"trusted": true}));
-                d.result = app.session.run("view.macros", json!({})).ok();
-            }
-        });
-        ui.add_space(6.0);
-    }
+    untrusted_scripts_banner(app, ui, d);
     let (list, vba) = entries(app, d);
     let mut name = d.values.get("name").and_then(Json::as_str).unwrap_or("").to_string();
-    let mut kind = if d.values.get("kind").and_then(Json::as_str) == Some("script") { Kind::Script } else { Kind::Macro };
+    let mut kind = Kind::from_key(d.values.get("kind").and_then(Json::as_str));
     let t = Tokens::get(ui.ctx());
     ui.horizontal_top(|ui| {
-        ui.vertical(|ui| {
-            ui.set_width(330.0);
-            let label = ui.label("Macro name:");
-            if ui.add(egui::TextEdit::singleline(&mut name).desired_width(330.0).id_salt("macro_name")).labelled_by(label.id).changed() {
-                kind = Kind::Macro;
-            }
-            egui::Frame::NONE.fill(t.input_bg).stroke(egui::Stroke::new(1.0, t.input_border)).inner_margin(2.0).show(ui, |ui| {
-                ui.set_min_size(vec2(326.0, 200.0));
-                egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-                    if list.is_empty() {
-                        ui.label(egui::RichText::new("This workbook has no scripts or macros.").italics().color(t.text_dim));
-                    }
-                    for e in &list {
-                        let label = match (e.kind, &e.shortcut) {
-                            (Kind::Macro, Some(k)) => format!("{}    {k}", e.name),
-                            (Kind::Macro, None) => e.name.clone(),
-                            (Kind::Script, _) => format!("{}    (script, {} step{})", e.name, e.steps, if e.steps == 1 { "" } else { "s" }),
-                        };
-                        let selected = e.kind == kind && e.name.eq_ignore_ascii_case(name.trim());
-                        let r = ui.add(egui::Button::selectable(selected, label).min_size(vec2(322.0, 20.0)));
-                        if r.clicked() {
-                            name = e.name.clone();
-                            kind = e.kind;
-                        }
-                        if r.double_clicked() {
-                            *open = false;
-                            run_entry(app, e);
-                        }
-                    }
-                });
-            });
-        });
-        ui.vertical(|ui| {
-            ui.add_space(18.0);
-            let w = vec2(100.0, 24.0);
-            let target = name.trim().to_string();
-            let found = list.iter().find(|e| e.kind == kind && e.name.eq_ignore_ascii_case(&target)).cloned();
-            let is_macro = found.as_ref().is_some_and(|e| e.kind == Kind::Macro);
-            if ui.add_enabled(found.is_some(), egui::Button::new("Run").min_size(w)).clicked()
-                && let Some(e) = &found
-            {
-                *open = false;
-                run_entry(app, e);
-            }
-            if ui
-                .add_enabled(is_macro, egui::Button::new("Step Into").min_size(w))
-                .on_hover_text("Open the macro in the step editor and stop before its first step")
-                .clicked()
-            {
-                *open = false;
-                app.open_dialog("macroEditor", json!({"macro": target, "debug": true}));
-            }
-            if ui.add_enabled(is_macro, egui::Button::new("Edit").min_size(w)).clicked() {
-                *open = false;
-                app.open_dialog("macroEditor", json!({"macro": target}));
-            }
-            let free = !target.is_empty() && !list.iter().any(|e| e.kind == Kind::Macro && e.name.eq_ignore_ascii_case(&target));
-            if ui.add_enabled(free, egui::Button::new("Create").min_size(w)).on_hover_text("Write a new macro with this name").clicked() {
-                *open = false;
-                app.open_dialog("macroEditor", json!({"new": target}));
-            }
-            if ui.add_enabled(found.is_some(), egui::Button::new("Delete").min_size(w)).clicked()
-                && let Some(e) = &found
-            {
-                let (title, command, what) = match e.kind {
-                    Kind::Macro => ("Delete Macro", "macro.delete", "macro"),
-                    Kind::Script => ("Delete Script", "automate.deleteScript", "script"),
-                };
-                app.macros.question = Some(Question {
-                    doc: app.session.active().map_or(0, |d| d.uid),
-                    title: title.into(),
-                    text: format!("Do you want to delete {what} “{}”?", e.name),
-                    command: command.into(),
-                    params: json!({"name": e.name}),
-                    choices: vec![("Delete".into(), json!({}))],
-                });
-            }
-            if ui.add_enabled(is_macro, egui::Button::new("Options…").min_size(w)).clicked()
-                && let Some(e) = &found
-            {
-                let key = e.shortcut.as_deref().and_then(parse_shortcut).map(String::from).unwrap_or_default();
-                d.values.insert("options".into(), json!(true));
-                d.values.insert("shortcut".into(), json!(key));
-                d.values.insert("description".into(), json!(e.description));
-            }
-            ui.add_space(12.0);
-            if ui.add(egui::Button::new("Cancel").min_size(w)).clicked() {
-                *open = false;
-            }
-        });
+        macros_list_column(app, ui, &list, &mut name, &mut kind, open, &t);
+        macros_buttons_column(app, ui, d, open, &list, &name, kind);
     });
     ui.add_space(6.0);
     ui.label("Description");
     let desc = list.iter().find(|e| e.kind == kind && e.name.eq_ignore_ascii_case(name.trim())).map(|e| e.description.clone()).unwrap_or_default();
     ui.label(egui::RichText::new(if desc.is_empty() { " ".to_string() } else { desc }).color(t.text_dim));
     if vba {
-        ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new("This workbook also has a VBA project. GridCraft keeps it when you save but does not run it.").color(t.text_dim),
-        );
+        vba_dialog_footer(app, ui, d, open, &t);
     }
     d.values.insert("name".into(), json!(name));
     d.values.insert("kind".into(), json!(kind.key()));
 }
 
-/// Runs a row of the Macros dialog: a macro on the selection, or an Automate script.
+fn untrusted_scripts_banner(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog) {
+    // Scripts that came with a file stay disabled until the user trusts the workbook (#2178).
+    let untrusted = d
+        .result
+        .as_ref()
+        .and_then(Json::as_array)
+        .is_some_and(|items| items.iter().any(|it| it.get("trusted").and_then(Json::as_bool) == Some(false)));
+    if !untrusted {
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.weak("Scripts in this workbook came from a file and are disabled.");
+        if ui.button("Trust Scripts").on_hover_text("Let this workbook's scripts run for the rest of this session").clicked() {
+            let _ = app.run("automate.trustScripts", json!({"trusted": true}));
+            refresh_dialog_lists(app, d);
+        }
+    });
+    ui.add_space(6.0);
+}
+
+fn macros_list_column(
+    app: &mut SheetApp,
+    ui: &mut Ui,
+    list: &[Entry],
+    name: &mut String,
+    kind: &mut Kind,
+    open: &mut bool,
+    t: &Tokens,
+) {
+    ui.vertical(|ui| {
+        ui.set_width(330.0);
+        let label = ui.label("Macro name:");
+        if ui.add(egui::TextEdit::singleline(name).desired_width(330.0).id_salt("macro_name")).labelled_by(label.id).changed() {
+            *kind = Kind::Macro;
+        }
+        egui::Frame::NONE.fill(t.input_bg).stroke(egui::Stroke::new(1.0, t.input_border)).inner_margin(2.0).show(ui, |ui| {
+            ui.set_min_size(vec2(326.0, 200.0));
+            egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                if list.is_empty() {
+                    ui.label(egui::RichText::new("This workbook has no scripts or macros.").italics().color(t.text_dim));
+                }
+                for e in list {
+                    let selected = e.kind == *kind && e.name.eq_ignore_ascii_case(name.trim());
+                    let r = ui.add(egui::Button::selectable(selected, entry_label(e)).min_size(vec2(322.0, 20.0)));
+                    if r.clicked() {
+                        *name = e.name.clone();
+                        *kind = e.kind;
+                    }
+                    if r.double_clicked() {
+                        *open = false;
+                        run_entry(app, e);
+                    }
+                }
+            });
+        });
+    });
+}
+
+fn macros_buttons_column(
+    app: &mut SheetApp,
+    ui: &mut Ui,
+    d: &mut Dialog,
+    open: &mut bool,
+    list: &[Entry],
+    name: &str,
+    kind: Kind,
+) {
+    ui.vertical(|ui| {
+        ui.add_space(18.0);
+        let w = vec2(100.0, 24.0);
+        let target = name.trim().to_string();
+        let found = list.iter().find(|e| e.kind == kind && e.name.eq_ignore_ascii_case(&target)).cloned();
+        let is_macro = found.as_ref().is_some_and(|e| e.kind == Kind::Macro);
+        let is_vba = found.as_ref().is_some_and(|e| e.kind == Kind::Vba);
+        if ui.add_enabled(found.is_some(), egui::Button::new("Run").min_size(w)).clicked()
+            && let Some(e) = &found
+        {
+            *open = false;
+            run_entry(app, e);
+        }
+        if ui
+            .add_enabled(is_macro, egui::Button::new("Step Into").min_size(w))
+            .on_hover_text("Open the macro in the step editor and stop before its first step")
+            .clicked()
+        {
+            *open = false;
+            app.open_dialog("macroEditor", json!({"macro": target, "debug": true}));
+        }
+        if ui.add_enabled(is_macro || is_vba, egui::Button::new("Edit").min_size(w)).clicked() {
+            *open = false;
+            if is_vba {
+                let module = found.as_ref().and_then(|e| e.module.as_deref());
+                crate::vba_ui::open_editor_on_module(app, module);
+            } else {
+                app.open_dialog("macroEditor", json!({"macro": target}));
+            }
+        }
+        let free = !target.is_empty() && !list.iter().any(|e| e.kind == Kind::Macro && e.name.eq_ignore_ascii_case(&target));
+        if ui.add_enabled(free, egui::Button::new("Create").min_size(w)).on_hover_text("Write a new macro with this name").clicked() {
+            *open = false;
+            app.open_dialog("macroEditor", json!({"new": target}));
+        }
+        let deletable = found.as_ref().is_some_and(|e| e.kind != Kind::Vba);
+        if ui.add_enabled(deletable, egui::Button::new("Delete").min_size(w)).clicked()
+            && let Some(e) = &found
+        {
+            let (title, command, what) = match e.kind {
+                Kind::Macro => ("Delete Macro", "macro.delete", "macro"),
+                Kind::Script => ("Delete Script", "automate.deleteScript", "script"),
+                Kind::Vba => return,
+            };
+            app.macros.question = Some(Question {
+                doc: app.session.active().map_or(0, |d| d.uid),
+                title: title.into(),
+                text: format!("Do you want to delete {what} “{}”?", e.name),
+                command: command.into(),
+                params: json!({"name": e.name}),
+                choices: vec![("Delete".into(), json!({}))],
+            });
+        }
+        if ui.add_enabled(is_macro, egui::Button::new("Options…").min_size(w)).clicked()
+            && let Some(e) = &found
+        {
+            let key = e.shortcut.as_deref().and_then(parse_shortcut).map(String::from).unwrap_or_default();
+            d.values.insert("options".into(), json!(true));
+            d.values.insert("shortcut".into(), json!(key));
+            d.values.insert("description".into(), json!(e.description));
+        }
+        ui.add_space(12.0);
+        if ui.add(egui::Button::new("Cancel").min_size(w)).clicked() {
+            *open = false;
+        }
+    });
+}
+
+fn vba_dialog_footer(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut bool, t: &Tokens) {
+    let vba_trusted = app.session.active().is_some_and(|doc| doc.wb.is_macros_trusted());
+    ui.add_space(6.0);
+    ui.separator();
+    ui.add_space(4.0);
+    let status = if vba_trusted {
+        "This workbook also has a VBA project (macros enabled)."
+    } else {
+        "This workbook also has a VBA project (macros disabled)."
+    };
+    ui.label(egui::RichText::new(status).color(t.text_dim));
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        if !vba_trusted
+            && ui
+                .button("Enable Macros")
+                .on_hover_text("Enable VBA macros for this workbook in this session")
+                .clicked()
+        {
+            crate::vba_ui::enable_macros(app);
+            refresh_dialog_lists(app, d);
+        }
+        if ui
+            .button("View / Edit VBA…")
+            .on_hover_text("Open the VBA module viewer and editor")
+            .clicked()
+        {
+            *open = false;
+            crate::vba_ui::open_editor(app);
+        }
+    });
+}
+
+/// Runs a row of the Macros dialog: a macro on the selection, an Automate script, or a VBA Sub.
 fn run_entry(app: &mut SheetApp, e: &Entry) {
     match e.kind {
         Kind::Macro => run_macro(app, &e.name),
         Kind::Script => {
             call(app, "Run Script", "automate.runScript", json!({"name": e.name}));
+        }
+        Kind::Vba => {
+            crate::vba_ui::run_vba_sub(app, &e.name, Vec::new());
         }
     }
 }

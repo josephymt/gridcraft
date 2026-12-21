@@ -44,9 +44,16 @@ pub(super) fn all_scripts(s: &mut Session, _: &Json) -> Result<Json> {
         .map(|o| o.iter().map(|(k, v)| json!({"name": k, "steps": v.as_array().map_or(0, Vec::len), "trusted": trusted})).collect())
         .unwrap_or_default();
     // A preserved VBA project is reported alongside GridCraft's own scripts; it is carried on
-    // save but never executed here, so it has no step count.
-    if let Some(bytes) = &wb.vba_project {
-        list.push(json!({"name": "(VBA)", "steps": 0, "kind": "vba", "size": bytes.len(), "executed": false}));
+    // save and extracted into modules.
+    if let Some(vba) = &wb.vba_project {
+        list.push(json!({
+            "name": "(VBA)",
+            "steps": 0,
+            "kind": "vba",
+            "size": vba.raw_bin.len(),
+            "modules": vba.modules.len(),
+            "executed": wb.is_macros_trusted(),
+        }));
     }
     Ok(Json::Array(list))
 }

@@ -106,6 +106,30 @@ pub mod opt {
     }
 }
 
+/// Base64 for optional shared [`gridcraft_vba::VbaProject`] blobs: `null`/missing stays `None`.
+pub mod opt_vba {
+    use std::sync::Arc;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &Option<Arc<gridcraft_vba::VbaProject>>, s: S) -> Result<S::Ok, S::Error> {
+        match v {
+            Some(proj) => s.serialize_str(&super::encode(&proj.raw_bin)),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<gridcraft_vba::VbaProject>>, D::Error> {
+        let s = Option::<String>::deserialize(d)?;
+        match s {
+            None => Ok(None),
+            Some(s) => super::decode(&s)
+                .map(|v| Some(Arc::new(gridcraft_vba::VbaProject::from_ovba_lenient(v).0)))
+                .ok_or_else(|| serde::de::Error::custom("invalid base64")),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

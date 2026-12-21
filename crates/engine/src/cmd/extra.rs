@@ -18,6 +18,7 @@ mod chart;
 mod data;
 mod objects;
 mod scripts;
+mod vba;
 mod window;
 
 pub(crate) use cells::is_checkbox_cell;
@@ -27,11 +28,12 @@ use data::{from_csv, from_table_range, queries, table_resize};
 use objects::{align, arrange, rotate, selection_pane, shape_fill, shape_outline};
 pub(crate) use scripts::has_scripts;
 use scripts::{all_scripts, delete_script, new_script, record, run_script, stop_action, trust_scripts};
+pub(crate) use vba::{fire_workbook_open, maybe_fire_worksheet_change};
 use window::{arrange_all, custom_views, hide_window, new_window, ruler, set_view, split, switch_windows, unhide_window, watch_window};
 pub(crate) use window::{keep_page_breaks, keep_view_modes, keep_watch_list, window_param};
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![
+    let mut specs = vec![
         // Chart Design / Format
         cmd!(
             "chart.addElement",
@@ -352,7 +354,9 @@ pub fn specs() -> Vec<CommandSpec> {
             use_in_formula
         ),
         cmd!(query "formulas.watchWindow", "Watch Window", ["Formulas", "Formula Auditing"], None, "{add?: \"Sheet1!B5\", remove?: \"…\"} → watched cells with current values", has_doc, watch_window),
-    ]
+    ];
+    specs.extend(vba::specs());
+    specs
 }
 
 const VIEWS_NAME: &str = "_sc_custom_views";

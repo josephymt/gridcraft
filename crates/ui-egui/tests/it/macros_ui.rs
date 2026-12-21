@@ -111,7 +111,7 @@ fn the_macros_dialog_lists_scripts_and_the_vba_project_beside_macros() {
     let mut s = Session::new();
     s.new_workbook();
     let mut wb = gridcraft_engine::model::Workbook::new();
-    wb.vba_project = Some(std::sync::Arc::new(vec![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+    wb.vba_project = Some(std::sync::Arc::new(gridcraft_engine::model::VbaProject::from_raw_only(vec![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])));
     s.active_mut().unwrap().wb = std::sync::Arc::new(wb);
     s.execute("automate.newScript", json!({"name": "Mark", "commands": [{"command": "cell.set", "params": {"cell": "D4", "input": "script"}}]}))
         .unwrap();

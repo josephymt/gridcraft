@@ -15,6 +15,7 @@ use crate::theme::{self, Syntax, Tokens};
 pub enum Lang {
     Python,
     Latex,
+    Vba,
     Plain,
 }
 
@@ -68,12 +69,27 @@ const PY_BUILTINS: &[&str] = &[
     "xl",
 ];
 
+const VBA_KEYWORDS: &[&str] = &[
+    "and", "as", "attribute", "begin", "byref", "byval", "call", "case", "const", "dim", "do", "each", "else", "elseif", "empty", "end", "erase",
+    "error", "exit", "explicit", "false", "for", "function", "get", "goto", "if", "in", "is", "let", "loop", "mod", "new", "next", "not",
+    "nothing", "null", "on", "option", "optional", "or", "preserve", "private", "property", "public", "redim", "resume", "select", "set", "static",
+    "step", "sub", "then", "to", "true", "until", "wend", "while", "with", "xor",
+];
+
+const VBA_BUILTINS: &[&str] = &[
+    "abs", "activesheet", "activeworkbook", "application", "array", "cbool", "cdate", "cdbl", "cells", "cint", "clng", "collection", "createobject",
+    "cstr", "date", "format", "inputbox", "instr", "int", "isarray", "isempty", "isnumeric", "isobject", "join", "lbound", "lcase", "left", "len",
+    "ltrim", "mid", "msgbox", "now", "range", "replace", "rgb", "right", "round", "rtrim", "sheets", "split", "sqr", "thisworkbook", "trim",
+    "ubound", "ucase", "val", "worksheets",
+];
+
 /// The coloured spans of `text` (byte ranges on char boundaries, in order, not overlapping).
 /// Anything not covered is plain text. Never panics, whatever the input.
 pub fn highlight(text: &str, lang: Lang) -> Vec<(Range<usize>, Token)> {
     match lang {
         Lang::Python => python(text),
         Lang::Latex => latex(text),
+        Lang::Vba => vba(text),
         Lang::Plain => Vec::new(),
     }
 }
@@ -187,6 +203,79 @@ fn latex(text: &str) -> Vec<(Range<usize>, Token)> {
                 i = j;
             }
             _ => i += 1,
+        }
+    }
+    out
+}
+
+fn vba_line_end(chars: &[(usize, char)], mut j: usize) -> usize {
+    while chars.get(j).is_some_and(|(_, c)| *c != '\n') {
+        j += 1;
+    }
+    j
+}
+
+fn vba_string_end(chars: &[(usize, char)], i: usize) -> usize {
+    let mut j = i + 1;
+    while let Some(&(_, c)) = chars.get(j) {
+        if c == '\n' {
+            break;
+        }
+        if c == '"' {
+            if chars.get(j + 1).is_some_and(|(_, next)| *next == '"') {
+                j += 2;
+                continue;
+            }
+            j += 1;
+            break;
+        }
+        j += 1;
+    }
+    j.min(chars.len())
+}
+
+fn vba(text: &str) -> Vec<(Range<usize>, Token)> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let end_of = |i: usize| chars.get(i).map(|(b, _)| *b).unwrap_or(text.len());
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(&(start, c)) = chars.get(i) {
+        if c == '\'' {
+            let j = vba_line_end(&chars, i);
+            out.push((start..end_of(j), Token::Comment));
+            i = j;
+        } else if c == '"' {
+            let j = vba_string_end(&chars, i);
+            out.push((start..end_of(j), Token::String));
+            i = j;
+        } else if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|(_, d)| d.is_ascii_digit())) {
+            let mut j = i + 1;
+            while chars.get(j).is_some_and(|(_, d)| d.is_ascii_alphanumeric() || *d == '.') {
+                j += 1;
+            }
+            out.push((start..end_of(j), Token::Number));
+            i = j;
+        } else if c.is_alphabetic() || c == '_' {
+            let mut j = i + 1;
+            while chars.get(j).is_some_and(|(_, d)| d.is_alphanumeric() || *d == '_') {
+                j += 1;
+            }
+            let word = text.get(start..end_of(j)).unwrap_or("");
+            if word.eq_ignore_ascii_case("rem") && chars.get(j).is_none_or(|(_, d)| d.is_whitespace()) {
+                let end = vba_line_end(&chars, j);
+                out.push((start..end_of(end), Token::Comment));
+                i = end;
+            } else {
+                let lower = word.to_ascii_lowercase();
+                if VBA_KEYWORDS.binary_search(&lower.as_str()).is_ok() {
+                    out.push((start..end_of(j), Token::Keyword));
+                } else if VBA_BUILTINS.binary_search(&lower.as_str()).is_ok() {
+                    out.push((start..end_of(j), Token::Builtin));
+                }
+                i = j;
+            }
+        } else {
+            i += 1;
         }
     }
     out

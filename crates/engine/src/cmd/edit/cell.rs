@@ -144,7 +144,7 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
         return Err(EngineError::Other(m));
     }
     let active_sheet = s.doc()?.wb.active_sheet();
-    edit(s, |cx| {
+    let changed_range = edit(s, |cx| {
         cx.entry = true;
         if array {
             // Legacy Ctrl+Shift+Enter array formula over the selection, when the selection holds
@@ -180,7 +180,7 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
                     }
                     cx.touch(sheet, c);
                 }
-                return Ok(Json::Null);
+                return Ok(range);
             }
             // A table header can't hold an array's value, and a table resizes under it.
             if !range.is_single() && cx.wb.sheet(sheet).is_some_and(|sh| sh.tables.iter().any(|t| t.range.intersects(&range))) {
@@ -211,7 +211,7 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
                     cx.touch(sheet, c);
                 }
             }
-            return Ok(Json::Null);
+            return Ok(range);
         }
         let cell = input_to_cell(&input, sheet, at, &mut cx.wb)?;
         let sh = cx.sheet_mut(sheet)?;
@@ -223,8 +223,9 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
         }
         crate::cmd::data::grow_autofilter(sh, at);
         cx.touch(sheet, at);
-        Ok(Json::Null)
+        Ok(RangeRef::cell(at))
     })?;
+    crate::cmd::extra::maybe_fire_worksheet_change(s, sheet, changed_range);
     let v = s.doc()?.wb.sheet(sheet).map(|sh| sh.value(at)).unwrap_or_default();
     Ok(json!({"cell": at.a1(), "value": v.display()}))
 }
@@ -282,6 +283,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
     // caller can notice a "05.04.2026" that became a date without reading the file back (#2255).
     let mut converted: Vec<(CellRef, String)> = Vec::new();
     let mut converted_count = 0;
+    let mut bounds: Option<RangeRef> = None;
     edit(s, |cx| {
         cx.entry = true;
         for (ri, row) in rows.iter().enumerate() {
@@ -347,11 +349,16 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
                 }
                 crate::cmd::data::grow_autofilter(sh, at);
                 cx.touch(sheet, at);
+                let cell_range = RangeRef::cell(at);
+                bounds = Some(bounds.map_or(cell_range, |b| b.union(&cell_range)));
                 count += 1;
             }
         }
         Ok(())
     })?;
+    if let Some(target) = bounds {
+        crate::cmd::extra::maybe_fire_worksheet_change(s, sheet, target);
+    }
     let d = s.doc()?;
     let reported: Vec<Json> =
         d.wb.sheet(sheet)
@@ -408,5 +415,9 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
             }
         }
         Ok(Json::Null)
-    })
+    })?;
+    if let Some(target) = ranges.iter().copied().reduce(|a, b| a.union(&b)) {
+        crate::cmd::extra::maybe_fire_worksheet_change(s, sheet, target);
+    }
+    Ok(Json::Null)
 }

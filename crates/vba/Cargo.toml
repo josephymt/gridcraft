@@ -1,0 +1,16 @@
+[package]
+name = "gridcraft-vba"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust MS-OVBA vbaProject.bin extraction and VBA interpreter for GridCraft"
+
+[lints]
+workspace = true
+
+[dependencies]
+cfb = { workspace = true }
+chrono = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }

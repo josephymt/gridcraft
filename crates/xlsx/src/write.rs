@@ -421,9 +421,9 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
     }
     out.part("xl/workbook.xml", Some(kind.main_content_type()), w.into_bytes());
     // A macro-free package can't hold a VBA project (Excel refuses such a file).
-    if let Some(data) = wb.vba_project.as_ref().filter(|_| kind.is_macro_enabled()) {
+    if let Some(vba) = wb.vba_project.as_ref().filter(|_| kind.is_macro_enabled()) {
         wb_rels.add("vbaProject", "vbaProject.bin");
-        out.part("xl/vbaProject.bin", Some(CT_VBA), data.to_vec());
+        out.part("xl/vbaProject.bin", Some(CT_VBA), vba.raw_bin.clone());
     }
     out.part("xl/_rels/workbook.xml.rels", None, wb_rels.xml().into_bytes());
 

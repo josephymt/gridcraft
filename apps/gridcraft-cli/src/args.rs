@@ -62,6 +62,9 @@ pub(crate) enum Command {
     /// Send one control-channel request to the running app
     #[command(after_help = EXIT_STATUS)]
     Send(SendArgs),
+    /// List and inspect VBA modules extracted from an `.xlsm` workbook
+    #[command(after_help = EXIT_STATUS)]
+    Vba(VbaArgs),
     /// Whether this system confines programs (no program: a confined self-test)
     ///
     /// With a program it runs that program confined, with the given read and executable paths and the system's shared
@@ -70,6 +73,21 @@ pub(crate) enum Command {
     /// launch included), 2 when GridCraft has no sandbox for this kind of system.
     #[command(name = "sandbox-check", after_help = EXIT_STATUS)]
     SandboxCheck(SandboxCheckArgs),
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct VbaArgs {
+    /// The workbook (.xlsm or .xltm)
+    pub(crate) file: PathBuf,
+    /// Dump the full VBA source code of every extracted module
+    #[arg(long)]
+    pub(crate) dump: bool,
+    /// Show only the named VBA module (implies dumping its source)
+    #[arg(long, value_name = "NAME")]
+    pub(crate) module: Option<String>,
+    /// JSON alone on stdout
+    #[arg(long)]
+    pub(crate) json: bool,
 }
 
 #[derive(Args, Debug)]

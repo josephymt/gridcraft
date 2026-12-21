@@ -385,7 +385,13 @@ fn clear(s: &mut Session, p: &Json, what: &str) -> Result<Json> {
             }
         }
         Ok(Json::Null)
-    })
+    })?;
+    if matches!(what, "contents" | "all")
+        && let Some(target) = ranges.iter().copied().reduce(|a, b| a.union(&b))
+    {
+        crate::cmd::extra::maybe_fire_worksheet_change(s, sheet, target);
+    }
+    Ok(Json::Null)
 }
 
 // ---------------------------------------------------------------- format painter

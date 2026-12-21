@@ -22,6 +22,7 @@ pub mod workbook;
 pub use cell::{Cell, CellPicture, Formula};
 pub use custom_properties::CustomProperties;
 pub use features::*;
+pub use gridcraft_vba::{MacroTrust, ModuleKind, VbaModule, VbaProject};
 pub use macros::*;
 pub use password::PasswordHash;
 pub use preserved::{DroppedPart, Preserved, PreservedChart, PreservedPart, PreservedRel, PreservedSheet, PreservedXml};

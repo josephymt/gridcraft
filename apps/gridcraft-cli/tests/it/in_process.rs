@@ -186,3 +186,35 @@ fn help_write_failures_other_than_a_closed_pipe_return_1() {
     let mut out = Vec::new();
     assert_eq!(gridcraft_cli::run(["eval"], &mut out, &mut Failing(std::io::ErrorKind::StorageFull)), 2);
 }
+
+#[test]
+fn vba_subcommand_lists_and_dumps_modules() {
+    let dir = Dir::new("vba");
+    let xlsm = dir.file("macros.xlsm");
+    let mod1 = "Public Function DoubleIt(x As Double) As Double\n    DoubleIt = x * 2\nEnd Function\n";
+    let mod2 = "Sub Hello()\n    MsgBox \"Hi\"\nEnd Sub\n";
+    let bin = gridcraft_vba::build_ovba_project_bin(&[("MathMod", mod1), ("UiMod", mod2)]).unwrap();
+    let proj = gridcraft_vba::VbaProject::from_ovba_bytes(bin).unwrap();
+    let mut wb = gridcraft_engine::model::Workbook::new();
+    wb.vba_project = Some(std::sync::Arc::new(proj));
+    let bytes = gridcraft_engine::io::save_file_bytes(&wb, &xlsm).unwrap();
+    gridcraft_engine::io::write_file(&xlsm, &bytes).unwrap();
+
+    let (code, out, _) = run(&["vba", &xlsm]);
+    assert_eq!(code, 0);
+    assert!(out.contains("MathMod") && out.contains("UiMod"), "{out}");
+
+    let (code, out, _) = run(&["vba", &xlsm, "--dump"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("DoubleIt = x * 2") && out.contains("MsgBox \"Hi\""), "{out}");
+
+    let (code, out, _) = run(&["vba", &xlsm, "--module", "mathmod"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("DoubleIt = x * 2") && !out.contains("MsgBox"), "{out}");
+
+    let (code, out, _) = run(&["vba", &xlsm, "--json"]);
+    assert_eq!(code, 0);
+    let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(parsed["hasVbaProject"], true);
+    assert_eq!(parsed["modules"].as_array().unwrap().len(), 2);
+}

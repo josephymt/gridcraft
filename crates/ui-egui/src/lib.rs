@@ -68,6 +68,7 @@ mod text_direction;
 pub mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 mod updates_ui;
+pub mod vba_ui;
 #[cfg(not(target_arch = "wasm32"))]
 mod viewports;
 pub mod widgets;
@@ -382,6 +383,8 @@ pub struct SheetApp {
     tab_run: Option<(u64, usize, u32, CellRef)>,
     /// Automate › Macros: relative recording, recent macros, a macro's question.
     pub macros: macro_ui::MacroUi,
+    /// Window-local VBA UI: dismissed trust bars, MsgBox/InputBox modals, and VBA module editor.
+    pub vba: vba_ui::VbaUiState,
     pub started: f64,
     /// Every unsaved workbook has been answered for quitting (or `app.quit` asked): the next
     /// window close goes through.

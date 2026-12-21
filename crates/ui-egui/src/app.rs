@@ -8,7 +8,7 @@ use super::updates_ui;
 use super::{
     CellRef, HashMap, INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN, Json, Notice, Perf, RangeRef, Session, SheetApp, UiRequest, UiState, backstage,
     clamp_interface_scale, clean_error, control, desktop_theme, dialogs, editor, floating_pictures, formula_bar, formula_locale, grid, i18n, json,
-    keytips, macro_ui, panes, pivot_pane, printing, ribbon, tabs, text_box, theme, widgets,
+    keytips, macro_ui, panes, pivot_pane, printing, ribbon, tabs, text_box, theme, vba_ui, widgets,
 };
 
 mod clipboard;
@@ -96,6 +96,7 @@ impl SheetApp {
             after_save: None,
             tab_run: None,
             macros: macro_ui::MacroUi::default(),
+            vba: vba_ui::VbaUiState::default(),
             started: now_ms(),
             allow_close: false,
             window_controls: false,
@@ -255,6 +256,7 @@ impl SheetApp {
         } else {
             ribbon::show(self, ui);
             widgets::notice_bar(self, ui);
+            vba_ui::trust_bar(self, ui);
             // Python mode edits only in the formula bar: it shows while a Python edit is open,
             // also when the preference hides it.
             if self.session.prefs.formula_bar || self.editor.as_ref().is_some_and(|e| e.python) {
@@ -282,6 +284,7 @@ impl SheetApp {
         dialogs::show(self, &ctx);
         macro_ui::forget_closed_editor(self);
         macro_ui::question_box(self, &ctx);
+        vba_ui::show_modals(self, &ctx);
         if !had_message {
             widgets::message_box(self, &ctx);
         }
