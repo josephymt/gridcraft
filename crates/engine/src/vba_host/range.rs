@@ -9,7 +9,7 @@ use gridcraft_vba::{ObjectHandle, Variant, VbaArray, VbaError};
 use super::{EngineVbaHost, HostObj, XL_DOWN, XL_NONE, XL_TO_LEFT, XL_TO_RIGHT, XL_UP};
 
 /// Maximum number of cells materialized in a single VBA range read/write/format operation.
-const MAX_VBA_RANGE_CELLS: u64 = 1_000_000;
+pub(super) const MAX_VBA_RANGE_CELLS: u64 = 1_000_000;
 
 /// Converts a VBA `RGB(r, g, b)` integer (`0x00BBGGRR`, Windows COLORREF) to a model [`Color`].
 pub fn vba_rgb_to_color(vba_rgb: u32) -> Color {
@@ -66,15 +66,15 @@ pub fn variant_to_cell_value(v: &Variant) -> Value {
     }
 }
 
-fn error_from_code(code: u32) -> CellError {
+pub(super) fn error_from_code(code: u32) -> CellError {
     match code {
-        1 => CellError::Null,
-        2 | 11 => CellError::Div0,
-        3 => CellError::Value,
-        4 => CellError::Ref,
-        5 => CellError::Name,
-        6 => CellError::Num,
-        7 => CellError::NA,
+        1 | 2000 => CellError::Null,
+        2 | 11 | 2007 => CellError::Div0,
+        3 | 2015 => CellError::Value,
+        4 | 2023 => CellError::Ref,
+        5 | 2029 => CellError::Name,
+        6 | 2036 => CellError::Num,
+        7 | 2042 => CellError::NA,
         8 => CellError::GettingData,
         9 => CellError::Spill,
         14 => CellError::Calc,
@@ -357,8 +357,12 @@ impl EngineVbaHost<'_> {
         match member {
             "value" | "value2" => self.read_range_value(sheet_uid, range),
             "formula" => self.read_range_formula(sheet_uid, range),
+            "formular1c1" => self.read_range_formula_r1c1(sheet_uid, range),
+            "hasformula" => self.read_range_has_formula(sheet_uid, range),
             "text" => self.read_range_text(sheet_uid, range),
             "numberformat" => self.read_number_format(sheet_uid, range),
+            "rowheight" => self.read_row_height(sheet_uid, range),
+            "columnwidth" => self.read_column_width(sheet_uid, range),
             "row" => Ok(Variant::Int(i64::from(range.start.row) + 1)),
             "column" => Ok(Variant::Int(i64::from(range.start.col) + 1)),
             "count" => Ok(Variant::Int(range.count() as i64)),
@@ -369,6 +373,14 @@ impl EngineVbaHost<'_> {
             }
             "rows" => self.range_rows_prop(sheet_uid, range, args),
             "columns" => self.range_cols_prop(sheet_uid, range, args),
+            "entirerow" => {
+                let rows = RangeRef::rows(range.start.row, range.end.row);
+                Ok(Variant::Object(self.push_obj(HostObj::Range { sheet_uid, range: rows })))
+            }
+            "entirecolumn" => {
+                let cols = RangeRef::cols(range.start.col, range.end.col);
+                Ok(Variant::Object(self.push_obj(HostObj::Range { sheet_uid, range: cols })))
+            }
             "offset" => self.range_offset(sheet_uid, range, args),
             "resize" => self.range_resize(sheet_uid, range, args),
             "end" => self.range_end(sheet_uid, range, args),
@@ -401,7 +413,10 @@ impl EngineVbaHost<'_> {
         match member {
             "value" | "value2" => self.write_range_value(sheet_uid, range, value),
             "formula" => self.write_range_formula(sheet_uid, range, value),
+            "formular1c1" => self.write_range_formula_r1c1(sheet_uid, range, value),
             "numberformat" => self.write_number_format(sheet_uid, range, value),
+            "rowheight" => self.write_row_height(sheet_uid, range, value),
+            "columnwidth" => self.write_column_width(sheet_uid, range, value),
             "range" => {
                 let first = args.first().ok_or_else(|| runtime_err(450, "Range requires an address"))?;
                 let sub = self.resolve_range(Some(handle), first, args.get(1))?;
@@ -411,7 +426,7 @@ impl EngineVbaHost<'_> {
                 let sub = self.resolve_cells(Some(handle), args.first(), args.get(1))?;
                 self.set_handle_value(sub, value)
             }
-            "offset" | "resize" | "rows" | "columns" | "end" | "item" => {
+            "offset" | "resize" | "rows" | "columns" | "entirerow" | "entirecolumn" | "end" | "item" => {
                 let Variant::Object(sub) = self.get_range_prop(sheet_uid, range, member, args)? else {
                     return Err(runtime_err(424, "expected Range object"));
                 };
@@ -439,6 +454,8 @@ impl EngineVbaHost<'_> {
                 self.range_copy(sheet_uid, range, args)?;
                 Ok(Variant::Empty)
             }
+            "find" => self.range_find(sheet_uid, range, args),
+            "sort" => self.range_sort(sheet_uid, range, args),
             "select" | "activate" => {
                 let si = self.sheet_index_for_uid(sheet_uid)?;
                 self.active_sheet = si;
@@ -499,7 +516,7 @@ impl EngineVbaHost<'_> {
         }
     }
 
-    fn unwrap_object_value(&mut self, value: Variant) -> Result<Variant, VbaError> {
+    pub(super) fn unwrap_object_value(&mut self, value: Variant) -> Result<Variant, VbaError> {
         match value {
             Variant::Object(h) if h != ObjectHandle::NOTHING => {
                 if let Some(HostObj::Range { sheet_uid, range }) = self.get_obj(h).copied() {
@@ -801,7 +818,8 @@ impl EngineVbaHost<'_> {
 
     fn range_copy(&mut self, src_sheet_uid: u64, src_range: RangeRef, args: &[Variant]) -> Result<(), VbaError> {
         let Some(Variant::Object(dest_handle)) = args.first() else {
-            // Copy without destination is a clipboard no-op in headless VBA host.
+            // Copy without destination enters copy mode in headless VBA host.
+            self.cut_copy_mode = true;
             return Ok(());
         };
         let Some(HostObj::Range { sheet_uid: dst_uid, range: dst_arg }) = self.get_obj(*dest_handle).copied() else {

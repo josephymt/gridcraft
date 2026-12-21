@@ -592,10 +592,10 @@ fn apply_dir_record(id: u16, payload: &[u8], codepage: &mut u16, cur: &mut Modul
                 modules.push(prev);
             }
             cur.active = true;
-            cur.name_mbcs = Some(decode_vba_source(payload, *codepage));
+            cur.name_mbcs = Some(decode_mbcs(payload, *codepage).trim_end_matches('\0').to_string());
         }
         0x0047 => cur.name_utf16 = decode_utf16le(payload),
-        0x001A => cur.stream_mbcs = Some(decode_vba_source(payload, *codepage)),
+        0x001A => cur.stream_mbcs = Some(decode_mbcs(payload, *codepage).trim_end_matches('\0').to_string()),
         0x0032 => cur.stream_utf16 = decode_utf16le(payload),
         0x0031 if payload.len() >= 4 => {
             cur.text_offset = Some(u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]));
@@ -621,33 +621,42 @@ fn decode_utf16le(bytes: &[u8]) -> Option<String> {
     Some(s.trim_end_matches('\0').to_string())
 }
 
-fn decode_vba_source(bytes: &[u8], codepage: u16) -> String {
-    let raw = if codepage == 65001 {
-        String::from_utf8_lossy(bytes).into_owned()
-    } else if let Ok(s) = std::str::from_utf8(bytes) {
-        s.to_string()
-    } else {
-        decode_win1252(bytes)
-    };
-    raw.replace("\r\n", "\n")
+fn encoding_for_codepage(codepage: u16) -> Option<&'static encoding_rs::Encoding> {
+    match codepage {
+        932 => Some(encoding_rs::SHIFT_JIS),
+        936 => Some(encoding_rs::GBK),
+        949 => Some(encoding_rs::EUC_KR),
+        950 => Some(encoding_rs::BIG5),
+        1250 => Some(encoding_rs::WINDOWS_1250),
+        1251 => Some(encoding_rs::WINDOWS_1251),
+        1252 => Some(encoding_rs::WINDOWS_1252),
+        1253 => Some(encoding_rs::WINDOWS_1253),
+        1254 => Some(encoding_rs::WINDOWS_1254),
+        1255 => Some(encoding_rs::WINDOWS_1255),
+        1256 => Some(encoding_rs::WINDOWS_1256),
+        1257 => Some(encoding_rs::WINDOWS_1257),
+        1258 => Some(encoding_rs::WINDOWS_1258),
+        65001 => Some(encoding_rs::UTF_8),
+        _ => None,
+    }
 }
 
-fn decode_win1252(bytes: &[u8]) -> String {
-    const HIGH: [char; 32] = [
-        '\u{20AC}', '\u{FFFD}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
-        '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{FFFD}', '\u{017D}', '\u{FFFD}',
-        '\u{FFFD}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
-        '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{FFFD}', '\u{017E}', '\u{0178}',
-    ];
-    let mut out = String::with_capacity(bytes.len());
-    for &b in bytes {
-        if (0x80..=0x9F).contains(&b) {
-            out.push(HIGH[usize::from(b - 0x80)]);
-        } else {
-            out.push(char::from(b));
-        }
+fn decode_mbcs(bytes: &[u8], codepage: u16) -> String {
+    if codepage == 65001 {
+        return String::from_utf8_lossy(bytes).into_owned();
     }
-    out
+    if let Some(enc) = encoding_for_codepage(codepage) {
+        return enc.decode_without_bom_handling(bytes).0.into_owned();
+    }
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        s.to_string()
+    } else {
+        encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0.into_owned()
+    }
+}
+
+fn decode_vba_source(bytes: &[u8], codepage: u16) -> String {
+    decode_mbcs(bytes, codepage).replace("\r\n", "\n")
 }
 
 #[cfg(test)]
@@ -805,6 +814,46 @@ mod tests {
         assert_eq!(fresh_back.modules[0].name, "ModA");
         assert!(empty.with_updated_module("", ModuleKind::Standard, String::new()).is_err());
         assert!(empty.with_updated_module("bad/name", ModuleKind::Standard, String::new()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn decodes_shift_jis_cp932_module_source_and_dir_names() -> Result<(), Box<dyn std::error::Error>> {
+        let src_utf8 = "Option Explicit\r\n' 合計を計算\r\nSub Macro1()\r\n    MsgBox \"売上\"\r\nEnd Sub\r\n";
+        let (sjis_src, _, had_err) = encoding_rs::SHIFT_JIS.encode(src_utf8);
+        assert!(!had_err);
+        let mod_name = "集計";
+        let (sjis_name, _, name_err) = encoding_rs::SHIFT_JIS.encode(mod_name);
+        assert!(!name_err);
+
+        let mut d = Vec::new();
+        push_rec(&mut d, 0x0003, &932u16.to_le_bytes());
+        push_rec(&mut d, 0x0019, &sjis_name);
+        push_rec(&mut d, 0x001A, b"Module1");
+        push_rec(&mut d, 0x0031, &0u32.to_le_bytes());
+        push_rec(&mut d, 0x0021, &[]);
+        push_rec(&mut d, 0x002B, &[]);
+        push_rec(&mut d, 0x0010, &[]);
+
+        let mut cf = cfb::CompoundFile::create(Cursor::new(Vec::new()))?;
+        cf.create_storage("/VBA")?;
+        cf.create_stream("/VBA/dir")?.write_all(&compress_ovba(&d))?;
+        cf.create_stream("/VBA/Module1")?.write_all(&compress_ovba(&sjis_src))?;
+
+        let proj = VbaProject::from_ovba_bytes(cf.into_inner().into_inner())?;
+        assert_eq!(proj.modules.len(), 1);
+        assert_eq!(proj.modules[0].name, mod_name);
+        assert_eq!(proj.modules[0].source, src_utf8.replace("\r\n", "\n"));
+
+        // Verify additional codepages decode accurately.
+        let (gbk, _, _) = encoding_rs::GBK.encode("合计");
+        assert_eq!(super::decode_vba_source(&gbk, 936), "合计");
+        let (euckr, _, _) = encoding_rs::EUC_KR.encode("합계");
+        assert_eq!(super::decode_vba_source(&euckr, 949), "합계");
+        let (big5, _, _) = encoding_rs::BIG5.encode("合計");
+        assert_eq!(super::decode_vba_source(&big5, 950), "合計");
+        let (w1251, _, _) = encoding_rs::WINDOWS_1251.encode("Привет");
+        assert_eq!(super::decode_vba_source(&w1251, 1251), "Привет");
         Ok(())
     }
 }

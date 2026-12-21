@@ -12,6 +12,9 @@ pub enum UserFormControlKind {
     TextBox,
     CommandButton,
     CheckBox,
+    ComboBox,
+    ListBox,
+    Frame,
 }
 
 /// A single control inside a [`UserFormSpec`].
@@ -31,8 +34,11 @@ pub struct UserFormControl {
 impl UserFormControl {
     fn new(kind: UserFormControlKind, name: String) -> Self {
         let default_caption = match kind {
-            UserFormControlKind::Label | UserFormControlKind::CommandButton | UserFormControlKind::CheckBox => name.clone(),
-            UserFormControlKind::TextBox => String::new(),
+            UserFormControlKind::Label
+            | UserFormControlKind::CommandButton
+            | UserFormControlKind::CheckBox
+            | UserFormControlKind::Frame => name.clone(),
+            UserFormControlKind::TextBox | UserFormControlKind::ComboBox | UserFormControlKind::ListBox => String::new(),
         };
         Self { kind, name, caption: default_caption, text: String::new(), checked: false, left: 0.0, top: 0.0, width: 120.0, height: 24.0 }
     }
@@ -50,7 +56,7 @@ pub struct UserFormSpec {
 
 enum BlockFrame {
     Form,
-    Control(UserFormControl),
+    Control(usize),
     Ignored,
 }
 
@@ -71,14 +77,12 @@ pub fn parse_userform_spec(source: &str) -> Option<UserFormSpec> {
             continue;
         }
         if line.eq_ignore_ascii_case("end") && !stack.is_empty() {
-            if let Some(BlockFrame::Control(ctrl)) = stack.pop() {
-                spec.controls.push(ctrl);
-            }
+            let _ = stack.pop();
             continue;
         }
         if !stack.is_empty() {
             if let Some((key, val)) = split_prop_assignment(line) {
-                apply_block_property(&mut stack, &mut spec, key, val);
+                apply_block_property(&stack, &mut spec, key, val);
             }
             continue;
         }
@@ -175,14 +179,18 @@ fn handle_begin(type_token: &str, name: &str, stack: &mut Vec<BlockFrame>, spec:
             stack.push(BlockFrame::Form);
         } else if let Some(kind) = parse_control_kind(type_token) {
             *found_form = true;
-            stack.push(BlockFrame::Control(UserFormControl::new(kind, name.to_string())));
+            let idx = spec.controls.len();
+            spec.controls.push(UserFormControl::new(kind, name.to_string()));
+            stack.push(BlockFrame::Control(idx));
         } else {
             stack.push(BlockFrame::Ignored);
         }
         return;
     }
     if let Some(kind) = parse_control_kind(type_token) {
-        stack.push(BlockFrame::Control(UserFormControl::new(kind, name.to_string())));
+        let idx = spec.controls.len();
+        spec.controls.push(UserFormControl::new(kind, name.to_string()));
+        stack.push(BlockFrame::Control(idx));
     } else {
         stack.push(BlockFrame::Ignored);
     }
@@ -203,6 +211,9 @@ fn parse_control_kind(type_token: &str) -> Option<UserFormControlKind> {
         "textbox" => Some(UserFormControlKind::TextBox),
         "commandbutton" => Some(UserFormControlKind::CommandButton),
         "checkbox" => Some(UserFormControlKind::CheckBox),
+        "combobox" => Some(UserFormControlKind::ComboBox),
+        "listbox" => Some(UserFormControlKind::ListBox),
+        "frame" => Some(UserFormControlKind::Frame),
         _ => None,
     }
 }
@@ -212,11 +223,11 @@ fn split_prop_assignment(line: &str) -> Option<(&str, &str)> {
     Some((k.trim(), v.trim()))
 }
 
-fn apply_block_property(stack: &mut [BlockFrame], spec: &mut UserFormSpec, key: &str, val: &str) {
-    let Some(top) = stack.last_mut() else {
+fn apply_block_property(stack: &[BlockFrame], spec: &mut UserFormSpec, key: &str, val: &str) {
+    let Some(top) = stack.last() else {
         return;
     };
-    match top {
+    match *top {
         BlockFrame::Form => match key.to_ascii_lowercase().as_str() {
             "caption" => spec.caption = parse_frm_string(val),
             "clientwidth" | "width" => {
@@ -231,39 +242,47 @@ fn apply_block_property(stack: &mut [BlockFrame], spec: &mut UserFormSpec, key: 
             }
             _ => {}
         },
-        BlockFrame::Control(ctrl) => match key.to_ascii_lowercase().as_str() {
-            "caption" => ctrl.caption = parse_frm_string(val),
-            "text" => ctrl.text = parse_frm_string(val),
-            "value" => {
-                if ctrl.kind == UserFormControlKind::CheckBox {
-                    ctrl.checked = parse_frm_bool(val);
-                } else if ctrl.kind == UserFormControlKind::TextBox {
-                    ctrl.text = parse_frm_string(val);
-                }
+        BlockFrame::Control(idx) => {
+            if let Some(ctrl) = spec.controls.get_mut(idx) {
+                apply_control_property(ctrl, key, val);
             }
-            "left" => {
-                if let Some(n) = parse_frm_f32(val) {
-                    ctrl.left = n;
-                }
-            }
-            "top" => {
-                if let Some(n) = parse_frm_f32(val) {
-                    ctrl.top = n;
-                }
-            }
-            "width" => {
-                if let Some(n) = parse_frm_f32(val) {
-                    ctrl.width = n;
-                }
-            }
-            "height" => {
-                if let Some(n) = parse_frm_f32(val) {
-                    ctrl.height = n;
-                }
-            }
-            _ => {}
-        },
+        }
         BlockFrame::Ignored => {}
+    }
+}
+
+fn apply_control_property(ctrl: &mut UserFormControl, key: &str, val: &str) {
+    match key.to_ascii_lowercase().as_str() {
+        "caption" => ctrl.caption = parse_frm_string(val),
+        "text" => ctrl.text = parse_frm_string(val),
+        "value" => match ctrl.kind {
+            UserFormControlKind::CheckBox => ctrl.checked = parse_frm_bool(val),
+            UserFormControlKind::TextBox | UserFormControlKind::ComboBox | UserFormControlKind::ListBox => {
+                ctrl.text = parse_frm_string(val);
+            }
+            UserFormControlKind::Label | UserFormControlKind::CommandButton | UserFormControlKind::Frame => {}
+        },
+        "left" => {
+            if let Some(n) = parse_frm_f32(val) {
+                ctrl.left = n;
+            }
+        }
+        "top" => {
+            if let Some(n) = parse_frm_f32(val) {
+                ctrl.top = n;
+            }
+        }
+        "width" => {
+            if let Some(n) = parse_frm_f32(val) {
+                ctrl.width = n;
+            }
+        }
+        "height" => {
+            if let Some(n) = parse_frm_f32(val) {
+                ctrl.height = n;
+            }
+        }
+        _ => {}
     }
 }
 
@@ -288,12 +307,42 @@ fn apply_attribute_line(line: &str, spec: &mut UserFormSpec, found_form: &mut bo
         }
         "vb_base" => {
             let parsed = parse_frm_string(val);
-            if parsed.contains('{') && parsed.contains('}') {
+            if is_userform_vb_base(&parsed) {
                 *found_form = true;
             }
         }
         _ => {}
     }
+}
+
+fn is_userform_vb_base(parsed: &str) -> bool {
+    let upper = parsed.to_ascii_uppercase();
+    // Never classify Excel Workbook (`00020819`) or Worksheet (`00020820`) document modules as forms.
+    if upper.contains("00020819") || upper.contains("00020820") {
+        return false;
+    }
+    // MSForms.UserForm CLSID.
+    if upper.contains("C62A69F0-16DC-11CE-9E98-00AA00574A4F") {
+        return true;
+    }
+    // Dual-GUID UserForm base format: `0{...}{...}` with at least two non-empty `{...}` segments.
+    count_guid_segments(&upper) >= 2
+}
+
+fn count_guid_segments(s: &str) -> usize {
+    let mut count = 0usize;
+    let mut rest = s;
+    while let Some(open) = rest.find('{') {
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('}') else {
+            break;
+        };
+        if close > 0 {
+            count += 1;
+        }
+        rest = &after_open[close + 1..];
+    }
+    count
 }
 
 fn strip_inline_comment(val: &str) -> &str {
@@ -429,10 +478,60 @@ Public Function btnRun_Click() As Long
 End Function
 "#;
         let spec = parse_userform_spec(frm).ok_or("expected UserFormSpec")?;
-        assert_eq!(spec.controls.len(), 2);
-        assert_eq!(spec.controls[0].name, "lblHint");
-        assert_eq!(spec.controls[1].name, "btnRun");
+        assert_eq!(spec.controls.len(), 3);
+        assert_eq!(spec.controls[0].kind, UserFormControlKind::Frame);
+        assert_eq!(spec.controls[0].name, "Frame1");
+        assert_eq!(spec.controls[1].kind, UserFormControlKind::Label);
+        assert_eq!(spec.controls[1].name, "lblHint");
+        assert_eq!(spec.controls[2].kind, UserFormControlKind::CommandButton);
+        assert_eq!(spec.controls[2].name, "btnRun");
         assert_eq!(crate::vm::run_source_function(frm, "btnRun_Click", &[])?, crate::variant::Variant::Int(77));
+        Ok(())
+    }
+
+    #[test]
+    fn vb_base_rejects_workbook_and_worksheet_modules_and_accepts_forms() -> Result<(), Box<dyn std::error::Error>> {
+        let this_workbook = "Attribute VB_Name = \"ThisWorkbook\"\nAttribute VB_Base = \"0{00020819-0000-0000-C000-000000000046}\"\n";
+        assert!(parse_userform_spec(this_workbook).is_none());
+
+        let sheet1 = "Attribute VB_Name = \"Sheet1\"\nAttribute VB_Base = \"0{00020820-0000-0000-C000-000000000046}\"\n";
+        assert!(parse_userform_spec(sheet1).is_none());
+
+        let dual_guid_form = "Attribute VB_Name = \"FrmDual\"\nAttribute VB_Base = \"0{21983F5E-1111-2222-3333-444455556666}{9412764F-AAAA-BBBB-CCCC-DDDDEEEEFFFF}\"\n";
+        let dual_spec = parse_userform_spec(dual_guid_form).ok_or("expected form for dual GUID VB_Base")?;
+        assert_eq!(dual_spec.name, "FrmDual");
+
+        let msforms_clsid = "Attribute VB_Name = \"FrmClsid\"\nAttribute VB_Base = \"0{C62A69F0-16DC-11CE-9E98-00AA00574A4F}\"\n";
+        let clsid_spec = parse_userform_spec(msforms_clsid).ok_or("expected form for MSForms.UserForm CLSID")?;
+        assert_eq!(clsid_spec.name, "FrmClsid");
+
+        Ok(())
+    }
+
+    #[test]
+    fn parses_combobox_listbox_and_frame_controls() -> Result<(), Box<dyn std::error::Error>> {
+        let frm = r#"VERSION 5.00
+Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} PickerForm
+   Caption = "Picker"
+   Begin MSForms.Frame fraOptions
+      Caption = "Options"
+   End
+   Begin MSForms.ComboBox cboRegion
+      Text = "North"
+   End
+   Begin MSForms.ListBox lstItems
+      Value = "Alpha"
+   End
+End
+"#;
+        let spec = parse_userform_spec(frm).ok_or("expected UserFormSpec")?;
+        assert_eq!(spec.controls.len(), 3);
+        assert_eq!(spec.controls[0].kind, UserFormControlKind::Frame);
+        assert_eq!(spec.controls[0].caption, "Options");
+        assert_eq!(spec.controls[1].kind, UserFormControlKind::ComboBox);
+        assert_eq!(spec.controls[1].text, "North");
+        assert_eq!(spec.controls[2].kind, UserFormControlKind::ListBox);
+        assert_eq!(spec.controls[2].text, "Alpha");
         Ok(())
     }
 }

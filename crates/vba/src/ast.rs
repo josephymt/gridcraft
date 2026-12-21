@@ -33,6 +33,7 @@ pub struct ParsedModule {
     pub option_explicit: bool,
     pub vars: Vec<VarDecl>,
     pub consts: Vec<ConstDecl>,
+    pub enums: Vec<EnumDecl>,
     pub procs: Vec<ProcDecl>,
 }
 
@@ -54,6 +55,21 @@ pub struct ConstDecl {
     pub value: Expr,
 }
 
+/// Single member inside a VBA `Enum` block.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnumMemberDecl {
+    pub name: String,
+    pub value: Option<Expr>,
+}
+
+/// VBA `Enum <Name> ... End Enum` declaration.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnumDecl {
+    pub name: String,
+    pub visibility: Visibility,
+    pub members: Vec<EnumMemberDecl>,
+}
+
 /// Procedure parameter declaration.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParamDecl {
@@ -61,6 +77,7 @@ pub struct ParamDecl {
     pub mode: PassMode,
     pub optional: bool,
     pub is_array: bool,
+    pub is_param_array: bool,
     pub type_name: Option<String>,
     pub default: Option<Expr>,
 }
@@ -77,6 +94,21 @@ pub struct ProcDecl {
     pub span: Span,
 }
 
+/// Separator following an item in a `Debug.Print` statement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrintSep {
+    None,
+    Semi,
+    Comma,
+}
+
+/// Single expression item inside a `Debug.Print` statement.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrintItem {
+    pub expr: Option<Expr>,
+    pub sep: PrintSep,
+}
+
 /// VBA statement AST node.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
@@ -85,6 +117,7 @@ pub enum Stmt {
     Const(Vec<ConstDecl>),
     Assign { target: Expr, value: Expr, is_set: bool },
     Call { callee: Expr, args: Vec<CallArg> },
+    DebugPrint(Vec<PrintItem>),
     If { branches: Vec<(Expr, Vec<Stmt>)>, else_body: Vec<Stmt> },
     For { var: String, start: Expr, end: Expr, step: Option<Expr>, body: Vec<Stmt> },
     ForEach { var: String, iter: Expr, body: Vec<Stmt> },

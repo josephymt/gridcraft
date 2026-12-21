@@ -213,3 +213,129 @@ fn vba_inputbox_modal_collects_user_input_and_reruns_sub() {
     assert!(h.state().vba.input_box.is_none());
     assert_eq!(cell_value(&h, "D1"), Value::Text("Hi Grace".into()));
 }
+
+#[test]
+fn vba_editor_immediate_output_pane_displays_debug_output_and_clears() {
+    let mut h = vba_harness(
+        vec![
+            doc_module(
+                "ThisWorkbook",
+                "Public Sub Workbook_Open()\n    Debug.Print \"startup ok\"\nEnd Sub\n",
+            ),
+            std_module(
+                "Module1",
+                "Public Sub Trace()\n    Range(\"A1\").Value = 1\n    Debug.Print \"A1 = 1\"\nEnd Sub\n",
+            ),
+        ],
+        MacroTrust::Untrusted,
+    );
+
+    // Clicking "Enable Macros" on the trust bar runs Workbook_Open and captures Debug.Print
+    // even before the VBA Project Editor is opened.
+    h.get_by_label("Enable Macros").click();
+    h.run_steps(4);
+    assert_eq!(h.state().vba.debug_output.iter().cloned().collect::<Vec<_>>(), vec!["startup ok"]);
+
+    // Open the VBA Project Editor, verify startup output is visible, then run Trace.
+    gridcraft_ui_egui::vba_ui::open_editor(h.state_mut());
+    h.run_steps(4);
+    assert!(h.query_by_label("Output (Immediate)").is_some());
+    assert!(h.query_by_label("startup ok").is_some());
+
+    h.get_by_label("Module1  [Standard]").click();
+    h.run_steps(2);
+    h.get_by_label("Run Sub").click();
+    h.run_steps(4);
+
+    assert_eq!(cell_value(&h, "A1"), Value::Number(1.0));
+    assert!(h.query_by_label("A1 = 1").is_some());
+    assert!(h.query_by_label_contains("Trace (").is_some());
+
+    h.get_by_label("Clear Immediate output").click();
+    h.run_steps(3);
+
+    assert!(h.state().vba.debug_output.is_empty());
+    assert!(h.state().vba.last_run_summary.is_none());
+    assert!(h.query_by_label("startup ok").is_none());
+    assert!(h.query_by_label("A1 = 1").is_none());
+    assert!(h.query_by_label("No Debug.Print output yet.").is_some());
+}
+
+#[test]
+fn vba_editor_document_modules_hide_form_preview_and_rich_userform_renders() {
+    let this_wb = concat!(
+        "Attribute VB_Name = \"ThisWorkbook\"\n",
+        "Attribute VB_Base = \"0{00020819-0000-0000-C000-000000000046}\"\n",
+        "Attribute VB_PredeclaredId = True\n",
+        "Attribute VB_Exposed = True\n",
+    );
+    let sheet1 = concat!(
+        "Attribute VB_Name = \"Sheet1\"\n",
+        "Attribute VB_Base = \"0{00020820-0000-0000-C000-000000000046}\"\n",
+        "Attribute VB_PredeclaredId = True\n",
+        "Attribute VB_Exposed = True\n",
+    );
+    let form_src = concat!(
+        "Begin MSForms.UserForm frmFilter\n",
+        "   Caption = \"Filter Data\"\n",
+        "   Begin MSForms.Frame fraCriteria\n",
+        "      Caption = \"Filter Criteria\"\n",
+        "      Begin MSForms.ComboBox cboTier\n",
+        "         Text = \"All;Gold;Silver\"\n",
+        "      End\n",
+        "      Begin MSForms.ListBox lstRegion\n",
+        "         Text = \"East;West\"\n",
+        "      End\n",
+        "   End\n",
+        "   Begin MSForms.CommandButton btnRun\n",
+        "      Caption = \"Run Filter\"\n",
+        "   End\n",
+        "End\n",
+        "Attribute VB_Name = \"frmFilter\"\n",
+        "Public Sub btnRun_Click()\n",
+        "    Range(\"E1\").Value = \"filtered\"\n",
+        "End Sub\n",
+    );
+    let mut h = vba_harness(
+        vec![doc_module("ThisWorkbook", this_wb), doc_module("Sheet1", sheet1), doc_module("frmFilter", form_src)],
+        MacroTrust::Trusted,
+    );
+
+    gridcraft_ui_egui::vba_ui::open_editor(h.state_mut());
+    h.run_steps(4);
+
+    assert!(h.query_by_label("ThisWorkbook  [Document]").is_some());
+    assert!(h.query_by_label("Sheet1  [Document]").is_some());
+    assert!(h.query_by_label("Form Preview").is_none(), "ThisWorkbook must not expose Form Preview");
+
+    h.get_by_label("Sheet1  [Document]").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Form Preview").is_none(), "Sheet1 must not expose Form Preview");
+
+    // Genuine UserForm exposes Form Preview and renders Frame, ComboBox, and ListBox.
+    h.get_by_label("frmFilter  [Form]").click();
+    h.run_steps(2);
+    h.get_by_label("Form Preview").click();
+    h.run_steps(3);
+
+    assert!(h.query_by_label("Filter Data").is_some());
+    assert!(h.query_by_label("Filter Criteria").is_some());
+    assert!(h.query_by_label("cboTier").is_some());
+    assert!(h.query_by_label("East").is_some());
+    assert!(h.query_by_label("West").is_some());
+
+    // Selecting an item in ComboBox updates form preview values.
+    h.get_by_label("cboTier").click();
+    h.run_steps(2);
+    h.get_by_label("Gold").click();
+    h.run_steps(2);
+    let combo_val = h.state().vba.editor.as_ref().and_then(|ed| ed.form_values.texts.get("cboTier")).map(String::as_str);
+    assert_eq!(combo_val, Some("Gold"));
+
+    // Selecting an item in ListBox updates form preview values.
+    h.get_by_label("West").click();
+    h.run_steps(2);
+    let picked = h.state().vba.editor.as_ref().and_then(|ed| ed.form_values.texts.get("lstRegion")).map(String::as_str);
+    assert_eq!(picked, Some("West"));
+}
+

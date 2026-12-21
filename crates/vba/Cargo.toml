@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 cfb = { workspace = true }
 chrono = { workspace = true }
+encoding_rs = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

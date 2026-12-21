@@ -105,6 +105,9 @@ pub struct VbaInputBox {
     pub focus_requested: bool,
 }
 
+/// Maximum number of `Debug.Print` lines retained in the Immediate / Output pane.
+pub const MAX_DEBUG_OUTPUT_LINES: usize = 200;
+
 /// Window-local VBA UI state kept on [`SheetApp`] (and swapped per window in `WindowUi`).
 #[derive(Clone, Debug, Default)]
 pub struct VbaUiState {
@@ -118,6 +121,10 @@ pub struct VbaUiState {
     pub input_box: Option<VbaInputBox>,
     /// Open VBA Module Viewer / Editor modal state.
     pub editor: Option<VbaEditorState>,
+    /// Captured `Debug.Print` output lines shown in the Immediate / Output pane.
+    pub debug_output: VecDeque<String>,
+    /// Summary of the most recent VBA execution (procedure name and instruction count).
+    pub last_run_summary: Option<String>,
 }
 
 impl VbaUiState {
@@ -139,6 +146,33 @@ impl VbaUiState {
     /// Queues a `MsgBox` dialog for display.
     pub fn push_msgbox(&mut self, msg: VbaMsgBox) {
         self.msg_queue.push_back(msg);
+    }
+
+    /// Appends a single `Debug.Print` line to the bounded Immediate output buffer.
+    pub fn push_debug_line(&mut self, line: String) {
+        while self.debug_output.len() >= MAX_DEBUG_OUTPUT_LINES {
+            self.debug_output.pop_front();
+        }
+        self.debug_output.push_back(line);
+    }
+
+    /// Appends multiple `Debug.Print` lines to the bounded Immediate output buffer.
+    pub fn append_debug_output<I>(&mut self, lines: I) -> usize
+    where
+        I: IntoIterator<Item = String>,
+    {
+        let mut count = 0usize;
+        for line in lines {
+            self.push_debug_line(line);
+            count += 1;
+        }
+        count
+    }
+
+    /// Clears captured Immediate output lines and the last run summary.
+    pub fn clear_debug_output(&mut self) {
+        self.debug_output.clear();
+        self.last_run_summary = None;
     }
 
     /// Opens an `InputBox` modal to collect input for `sub_name` on workbook `doc`.
@@ -252,6 +286,33 @@ pub fn parse_vba_list(val: &Json) -> VbaListData {
     VbaListData { has_project, trusted, modules, subs, functions }
 }
 
+/// Parses the `debugOutput` string array returned by `vba.run` or `vba.trust`.
+pub fn parse_vba_debug_output(val: &Json) -> Vec<String> {
+    let Some(arr) = val.get("debugOutput").and_then(Json::as_array) else {
+        return Vec::new();
+    };
+    arr.iter().filter_map(Json::as_str).map(str::to_string).collect()
+}
+
+/// Appends any `debugOutput` lines from a `vba.run` / `vba.trust` JSON result into
+/// `app.vba.debug_output`.
+pub fn capture_debug_output_from_json(app: &mut SheetApp, val: &Json) -> usize {
+    let lines = parse_vba_debug_output(val);
+    app.vba.append_debug_output(lines)
+}
+
+/// Records `app.vba.last_run_summary` from a procedure name and `instructions` count in `val`.
+pub fn record_run_summary(app: &mut SheetApp, proc_name: &str, val: &Json) {
+    let instructions = val.get("instructions").and_then(Json::as_u64);
+    let summary = match (proc_name.trim(), instructions) {
+        ("", None) => return,
+        ("", Some(n)) => format!("{n} instruction{}", if n == 1 { "" } else { "s" }),
+        (name, Some(n)) => format!("{name} ({n} instruction{})", if n == 1 { "" } else { "s" }),
+        (name, None) => name.to_string(),
+    };
+    app.vba.last_run_summary = Some(summary);
+}
+
 /// Appends any `messages` from a `vba.run` / `vba.trust` JSON result into `app.vba.msg_queue`.
 pub fn enqueue_messages_from_json(app: &mut SheetApp, val: &Json) -> usize {
     let msgs = parse_vba_messages(val);
@@ -262,15 +323,27 @@ pub fn enqueue_messages_from_json(app: &mut SheetApp, val: &Json) -> usize {
     count
 }
 
+/// Processes a successful `vba.trust` response: enqueues any `Workbook_Open` `MsgBox` dialogs,
+/// captures any `Debug.Print` lines, and records a summary when startup code ran.
+pub fn handle_vba_trust_result(app: &mut SheetApp, val: &Json) -> usize {
+    let queued = enqueue_messages_from_json(app, val);
+    let printed = capture_debug_output_from_json(app, val);
+    let ran_instructions = val.get("instructions").and_then(Json::as_u64).unwrap_or(0);
+    if printed > 0 || ran_instructions > 0 {
+        record_run_summary(app, "Workbook_Open", val);
+    }
+    queued
+}
+
 /// Runs `vba.trust {"trusted": true}`, enqueues any `Workbook_Open` `MsgBox` dialogs,
-/// and reports feedback. Returns `true` when trust succeeded.
+/// captures `Debug.Print` lines, and reports feedback. Returns `true` when trust succeeded.
 pub fn enable_macros(app: &mut SheetApp) -> bool {
     match app.run("vba.trust", json!({"trusted": true})) {
         Ok(val) => {
             if let Some(uid) = app.session.active().map(|d| d.uid) {
                 app.vba.dismissed_trust_docs.remove(&uid);
             }
-            let queued = enqueue_messages_from_json(app, &val);
+            let queued = handle_vba_trust_result(app, &val);
             if queued == 0 {
                 let text = app.ui.language.tr("VBA macros enabled").to_string();
                 app.toast = Some((text, crate::now_ms()));
@@ -285,7 +358,7 @@ pub fn enable_macros(app: &mut SheetApp) -> bool {
 }
 
 /// Executes a VBA `Sub` through `macro_ui::call`, so `"approve: ..."` errors automatically use
-/// GridCraft's approval prompt and returned `messages`/`inputPrompts` open VBA modals.
+/// GridCraft's approval prompt and returned `messages`/`inputPrompts`/`debugOutput` update VBA UI.
 pub fn run_vba_sub(app: &mut SheetApp, name: &str, inputs: Vec<String>) {
     let mut params = json!({"name": name});
     if !inputs.is_empty() {
@@ -295,7 +368,8 @@ pub fn run_vba_sub(app: &mut SheetApp, name: &str, inputs: Vec<String>) {
 }
 
 /// Processes a successful `vba.run` response: triggers `InputBox` collection if more inputs were
-/// requested than supplied, otherwise queues `MsgBox` dialogs and posts a completion toast.
+/// requested than supplied, otherwise captures `debugOutput` + run summary, queues `MsgBox`
+/// dialogs, and posts a completion toast.
 pub fn handle_vba_run_result(app: &mut SheetApp, params: &Json, val: &Json) {
     let name = val.get("name").and_then(Json::as_str).or_else(|| params.get("name").and_then(Json::as_str)).unwrap_or_default().to_string();
     let supplied: Vec<String> = params
@@ -317,6 +391,8 @@ pub fn handle_vba_run_result(app: &mut SheetApp, params: &Json, val: &Json) {
         return;
     }
 
+    capture_debug_output_from_json(app, val);
+    record_run_summary(app, &name, val);
     let queued = enqueue_messages_from_json(app, val);
     if queued == 0 && !name.is_empty() {
         let text = format!("Ran VBA macro “{name}”");
