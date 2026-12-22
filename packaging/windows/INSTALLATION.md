@@ -1,4 +1,33 @@
-# Windows installation policy checks
+# GridCraft+ for Windows — Installation & Policy
+
+## Installing GridCraft+
+
+GridCraft+ is distributed for Windows (`x64` and `arm64`) in two formats under `dist/release/`:
+
+1. **MSI Installer (`gridcraft-<version>-windows-<arch>.msi`)** — recommended for desktop use:
+   - Installs `gridcraft.exe` (GUI) and `gridcraft-cli.exe` (headless CLI), both statically linked against the MSVC C runtime (no Visual C++ Redistributable required).
+   - Registers **GridCraft+** in Start Menu, Settings › Default apps, and Explorer "Open with" for `.xlsx`, `.xlsm`, `.xlsb`, `.ods`, `.csv`, and `.tsv` without overriding your existing default spreadsheet app.
+   - Defaults to a per-user install (`%LOCALAPPDATA%\Programs\ArtCraft\GridCraft`, no administrator prompt) and offers a machine-wide install (`%ProgramFiles%\ArtCraft\GridCraft`, requires elevation) on the first wizard screen.
+   - Optional Desktop shortcut (`GridCraft+.lnk`) can be enabled in the wizard or via `msiexec /i gridcraft-<version>-windows-x64.msi DESKTOPSHORTCUT=1`.
+2. **Portable ZIP (`gridcraft-<version>-windows-<arch>-portable.zip`)**:
+   - Extract anywhere and run `gridcraft.exe` or `gridcraft-cli.exe` directly with no installer or registry changes.
+
+### Unsigned builds & Windows SmartScreen
+
+If you download or build an unsigned release (when code-signing certificates are not configured), Windows Defender SmartScreen may display *"Windows protected your PC"* on first launch:
+- Click **More info** → **Run anyway** after verifying the file's SHA-256 hash against `SHA256SUMS.txt` from the GitHub Release.
+- Signed releases signed with a trusted Authenticode certificate run without SmartScreen warnings.
+
+### `.xlsm` & VBA Macro Security
+
+GridCraft+ includes a pure-Rust sandboxed VBA engine (`VbaPolicy`):
+- Opening any `.xlsm` workbook keeps macros **disabled by default**.
+- A yellow **Macro Security Trust Bar** lets you inspect macro modules first or explicitly click **Enable Macros** for the current workbook.
+- Dangerous host operations (shell execution, arbitrary filesystem/network access, Windows COM/ActiveX, and `Declare` Win32 API calls) are blocked by default, and execution is bounded by an instruction budget.
+
+---
+
+## Windows installation policy checks
 
 New installations default to the current account under `Programs\ArtCraft\<App>`.
 The first setup page offers installation for everyone. Scope is selected before duplicate

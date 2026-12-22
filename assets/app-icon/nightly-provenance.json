@@ -5,12 +5,12 @@
   "inputs": [
     {
       "path": "assets/app-icon/gridcraft-nightly.svg",
-      "sha256": "671748d45b785a840cf6ad062024c008e4704edc8925bed986dac2558438516b",
+      "sha256": "b6c1220997caf0918068a90c3d8d19f5843a12a22fe3a8c8c69d53abe849014c",
       "purpose": "vector master for every frame"
     },
     {
       "path": "assets/app-icon/gridcraft.svg",
-      "sha256": "a4c55f2f52893b319862b610c006af83da9f097a4112b5a982b8ba95f43d2850",
+      "sha256": "ed0db9dd79b6303f0d5517c0934cfb60f204a5e134664e66551063c9c52d7c7f",
       "purpose": "stable artwork this is derived from"
     }
   ],
@@ -24,10 +24,10 @@
     "generator": "packaging/nightly-icons.py"
   },
   "outputs": {
-    "gridcraft-nightly.png": "f06a2507dbd07c307d3b3e46eb2b7d849c29cc51f56114d61091d68d9d59e0d0",
-    "gridcraft-nightly-1024.png": "914314b91dd214132bc017503d88197ca1537fab0de144a59cc65e03a03be400",
-    "gridcraft-nightly.ico": "20cdb98a65c157f1db67800d439730b2c5dd564722d615d2b9483dc948f6e751",
-    "gridcraft-nightly.icns": "e8fb90269660151b8ab1370bbd7194f5bae29888aa44959cf4c48110dcdebe9a"
+    "gridcraft-nightly.png": "85b05322d59610a05a714da23f9325b63ffe1aa77ce9e08c91cc38405ba8a690",
+    "gridcraft-nightly-1024.png": "d6d753bbcb9466d04dbd9c5fdb2e01f77eedd42b235a19717c5650e845bee53f",
+    "gridcraft-nightly.ico": "6d35e2e44d4211c299779b162646a8f70cf318058941031af477f94320564b0d",
+    "gridcraft-nightly.icns": "6a563cd4e7632e3224886c104bbd3e31d00f0fecd9e76f365c46a1d93f11bd4d"
   },
   "ico_frame_sizes": [
     16,
