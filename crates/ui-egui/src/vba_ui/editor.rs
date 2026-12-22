@@ -1,7 +1,9 @@
 //! VBA Module Viewer / Editor modal window with syntax-highlighted source editing,
-//! module creation, Sub runner, and interactive UserForm preview.
+//! module creation, Sub runner, interactive UserForm preview, and Immediate / Output pane.
 
-use egui::{Align, Id, Layout, RichText, Stroke, Ui, vec2};
+use std::collections::VecDeque;
+
+use egui::{Align, FontFamily, FontId, Id, Layout, RichText, Stroke, Ui, vec2};
 use serde_json::{Value as Json, json};
 
 use crate::SheetApp;
@@ -216,13 +218,14 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
 
     let mut open = true;
     let mut action: Option<EditorAction> = None;
+    let mut clear_output = false;
     let title = app.ui.language.tr("VBA Project Editor");
     let window = egui::Window::new(title)
         .id(Id::unique("gridcraft.vba_editor"))
         .collapsible(false)
         .resizable(true)
-        .default_size(vec2(760.0, 500.0))
-        .min_size(vec2(520.0, 340.0))
+        .default_size(vec2(780.0, 560.0))
+        .min_size(vec2(520.0, 400.0))
         .open(&mut open);
 
     window.show(ctx, |ui| {
@@ -230,24 +233,32 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
         draw_toolbar(ui, &mut ed, &mut action, &t);
         ui.separator();
         ui.add_space(4.0);
-        let body_h = (ui.available_height() - 28.0).max(200.0);
-        ui.horizontal_top(|ui| {
+        let body_h = (ui.available_height() - 168.0).max(160.0);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), body_h), Layout::left_to_right(Align::Min), |ui| {
+            ui.set_max_height(body_h);
             ui.vertical(|ui| {
                 ui.set_width(210.0);
-                ui.set_min_height(body_h);
-                draw_sidebar(ui, &mut ed, &mut action, &t);
+                ui.set_max_height(body_h);
+                draw_sidebar(ui, &mut ed, &mut action, body_h, &t);
             });
             ui.separator();
             ui.vertical(|ui| {
                 ui.set_min_height(body_h);
+                ui.set_max_height(body_h);
                 draw_right_pane(ui, &mut ed, &mut action, body_h, &t);
             });
         });
         ui.add_space(4.0);
         ui.separator();
+        draw_output_pane(ui, &app.vba.debug_output, app.vba.last_run_summary.as_deref(), &mut clear_output, &t);
+        ui.add_space(4.0);
+        ui.separator();
         draw_footer(ui, &ed, &t);
     });
 
+    if clear_output {
+        app.vba.clear_debug_output();
+    }
     if !open {
         return;
     }
@@ -299,7 +310,9 @@ fn draw_toolbar(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<Editor
     });
 }
 
-fn draw_sidebar(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<EditorAction>, t: &Tokens) {
+fn draw_sidebar(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<EditorAction>, body_h: f32, t: &Tokens) {
+    let mod_max_h = ((body_h - 68.0) * 0.5).clamp(64.0, 145.0);
+    let sub_max_h = ((body_h - 68.0) * 0.45).clamp(56.0, 120.0);
     ui.horizontal(|ui| {
         ui.label(RichText::new("Modules").strong().color(t.text));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -320,7 +333,7 @@ fn draw_sidebar(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<Editor
         .corner_radius(3.0)
         .inner_margin(4.0)
         .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("vba_modules_scroll").max_height(155.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("vba_modules_scroll").max_height(mod_max_h).show(ui, |ui| {
                 if ed.modules.is_empty() {
                     ui.label(RichText::new("No VBA modules yet.").italics().color(t.text_dim));
                 }
@@ -338,7 +351,7 @@ fn draw_sidebar(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<Editor
     }
 
     ui.add_space(8.0);
-    draw_subs_section(ui, ed, action, t);
+    draw_subs_section(ui, ed, action, sub_max_h, t);
 }
 
 fn draw_new_module_form(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<EditorAction>, t: &Tokens) {
@@ -383,7 +396,7 @@ fn draw_new_module_form(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Optio
     }
 }
 
-fn draw_subs_section(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<EditorAction>, t: &Tokens) {
+fn draw_subs_section(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<EditorAction>, max_h: f32, t: &Tokens) {
     ui.label(RichText::new("Runnable Subs").strong().color(t.text));
     ui.add_space(4.0);
     let mod_subs: Vec<VbaSubEntry> = match ed.selected_module.as_deref() {
@@ -399,7 +412,7 @@ fn draw_subs_section(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<E
         .corner_radius(3.0)
         .inner_margin(4.0)
         .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("vba_subs_scroll").max_height(130.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("vba_subs_scroll").max_height(max_h).show(ui, |ui| {
                 if mod_subs.is_empty() {
                     ui.label(RichText::new("No public Subs found.").italics().color(t.text_dim));
                 }
@@ -471,6 +484,57 @@ fn draw_right_pane(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<Edi
             }
         }
     }
+}
+
+fn draw_output_pane(
+    ui: &mut Ui,
+    lines: &VecDeque<String>,
+    last_run_summary: Option<&str>,
+    clear_output: &mut bool,
+    t: &Tokens,
+) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Output (Immediate)").strong().color(t.text));
+        if let Some(summary) = last_run_summary {
+            ui.label(RichText::new(format!("· {summary}")).font(theme::ui_font(12.0)).color(t.text_dim));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let has_output = !lines.is_empty() || last_run_summary.is_some();
+            if ui
+                .add_enabled(has_output, egui::Button::new("Clear"))
+                .accessible_name("Clear Immediate output")
+                .on_hover_text("Clear Immediate output")
+                .clicked()
+            {
+                *clear_output = true;
+            }
+        });
+    });
+    ui.add_space(3.0);
+    egui::Frame::NONE
+        .fill(t.input_bg)
+        .stroke(Stroke::new(1.0, t.input_border))
+        .corner_radius(3.0)
+        .inner_margin(6.0)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            egui::ScrollArea::vertical()
+                .id_salt("vba_immediate_output_scroll")
+                .max_height(88.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.set_min_height(56.0);
+                    if lines.is_empty() {
+                        ui.label(RichText::new("No Debug.Print output yet.").italics().color(t.text_dim));
+                    } else {
+                        let mono = FontId::new(12.0, FontFamily::Name(theme::MONO.into()));
+                        for line in lines {
+                            ui.label(RichText::new(line).font(mono.clone()).color(t.text));
+                        }
+                    }
+                });
+        });
 }
 
 fn draw_footer(ui: &mut Ui, ed: &VbaEditorState, t: &Tokens) {

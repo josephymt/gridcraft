@@ -173,7 +173,7 @@ pub fn note_result(app: &mut SheetApp, id: &str, params: &Json, v: &Json) {
         return;
     }
     if id == "vba.trust" {
-        crate::vba_ui::enqueue_messages_from_json(app, v);
+        crate::vba_ui::handle_vba_trust_result(app, v);
         return;
     }
     if id != "macro.run" {

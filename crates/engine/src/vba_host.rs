@@ -9,13 +9,19 @@ use std::sync::Arc;
 
 use gridcraft_calc::Calc;
 use gridcraft_core::{CellRef, RangeRef};
-use gridcraft_model::{CalcMode, Sheet, Workbook};
+use gridcraft_model::{CalcMode, Sheet, Visibility, Workbook};
 use gridcraft_vba::{ObjectHandle, Variant, VbaArray, VbaError, VbaHost};
 use serde::Serialize;
 
+mod r1c1;
 mod range;
+mod range_ops;
+mod worksheet_fn;
 
 pub use range::{cell_value_to_variant, color_to_vba_rgb, variant_to_cell_value, vba_rgb_to_color};
+
+/// Maximum number of `Debug.Print` lines captured per VBA execution.
+const MAX_DEBUG_OUTPUT_LINES: usize = 10_000;
 
 /// Excel `XlCalculation.xlCalculationAutomatic`.
 pub const XL_CALCULATION_AUTOMATIC: i64 = -4105;
@@ -33,6 +39,16 @@ pub const XL_TO_LEFT: i64 = -4159;
 pub const XL_TO_RIGHT: i64 = -4161;
 /// Excel `xlNone` (color index / pattern clear).
 pub const XL_NONE: i64 = -4142;
+/// Excel `XlSortOrder.xlAscending`.
+pub const XL_ASCENDING: i64 = 1;
+/// Excel `XlSortOrder.xlDescending`.
+pub const XL_DESCENDING: i64 = 2;
+/// Excel `XlYesNoGuess.xlGuess`.
+pub const XL_GUESS: i64 = 0;
+/// Excel `XlYesNoGuess.xlYes`.
+pub const XL_YES: i64 = 1;
+/// Excel `XlYesNoGuess.xlNo`.
+pub const XL_NO: i64 = 2;
 /// VBA `vbOK` button return value.
 pub const VB_OK: i64 = 1;
 
@@ -47,6 +63,7 @@ pub struct VbaMessage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HostObj {
     Application,
+    WorksheetFunction,
     Workbooks,
     Workbook,
     Worksheets,
@@ -74,7 +91,11 @@ pub struct EngineVbaHost<'w> {
     selection_range: RangeRef,
     screen_updating: bool,
     enable_events: bool,
+    cut_copy_mode: bool,
+    display_alerts: bool,
+    status_bar: Variant,
     messages: Vec<VbaMessage>,
+    debug_output: Vec<String>,
     input_queue: VecDeque<String>,
     input_prompts: Vec<String>,
     pending_recalc_cells: Vec<(usize, CellRef)>,
@@ -113,7 +134,11 @@ impl<'w> EngineVbaHost<'w> {
             selection_range,
             screen_updating: true,
             enable_events,
+            cut_copy_mode: false,
+            display_alerts: true,
+            status_bar: Variant::Bool(false),
             messages: Vec::new(),
+            debug_output: Vec::new(),
             input_queue: VecDeque::new(),
             input_prompts: Vec::new(),
             pending_recalc_cells: Vec::new(),
@@ -153,12 +178,32 @@ impl<'w> EngineVbaHost<'w> {
         self.enable_events
     }
 
+    pub fn cut_copy_mode(&self) -> bool {
+        self.cut_copy_mode
+    }
+
+    pub fn display_alerts(&self) -> bool {
+        self.display_alerts
+    }
+
+    pub fn status_bar(&self) -> &Variant {
+        &self.status_bar
+    }
+
     pub fn messages(&self) -> &[VbaMessage] {
         &self.messages
     }
 
     pub fn take_messages(&mut self) -> Vec<VbaMessage> {
         std::mem::take(&mut self.messages)
+    }
+
+    pub fn debug_output(&self) -> &[String] {
+        &self.debug_output
+    }
+
+    pub fn take_debug_output(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.debug_output)
     }
 
     pub fn input_prompts(&self) -> &[String] {
@@ -276,6 +321,10 @@ impl<'w> EngineVbaHost<'w> {
             "calculation" => Ok(Variant::Int(calc_mode_to_xl(self.wb.calc.mode))),
             "screenupdating" => Ok(Variant::Bool(self.screen_updating)),
             "enableevents" => Ok(Variant::Bool(self.enable_events)),
+            "cutcopymode" => Ok(Variant::Bool(self.cut_copy_mode)),
+            "displayalerts" => Ok(Variant::Bool(self.display_alerts)),
+            "statusbar" => Ok(self.status_bar.clone()),
+            "worksheetfunction" => Ok(Variant::Object(self.push_obj(HostObj::WorksheetFunction))),
             "activeworkbook" | "thisworkbook" => Ok(Variant::Object(self.active_workbook()?)),
             "activesheet" => Ok(Variant::Object(self.active_sheet()?)),
             "activecell" => {
@@ -328,6 +377,22 @@ impl<'w> EngineVbaHost<'w> {
             }
             "enableevents" => {
                 self.enable_events = value.to_bool()?;
+                Ok(())
+            }
+            "cutcopymode" => {
+                self.cut_copy_mode = value.to_bool()?;
+                Ok(())
+            }
+            "displayalerts" => {
+                self.display_alerts = value.to_bool()?;
+                Ok(())
+            }
+            "statusbar" => {
+                if matches!(value, Variant::Bool(false) | Variant::Empty) {
+                    self.status_bar = Variant::Bool(false);
+                } else {
+                    self.status_bar = Variant::String(value.to_vba_string()?);
+                }
                 Ok(())
             }
             "range" => {
@@ -540,8 +605,44 @@ impl<'w> EngineVbaHost<'w> {
                 self.recalculate_now();
                 Ok(Variant::Empty)
             }
+            "delete" => {
+                self.delete_worksheet(si)?;
+                Ok(Variant::Bool(true))
+            }
             _ => Err(VbaError::HostUnsupported(format!("Worksheet.{member} method not supported"))),
         }
+    }
+
+    fn delete_worksheet(&mut self, si: usize) -> Result<(), VbaError> {
+        if self.wb.protected_structure {
+            return Err(runtime_err(1004, "workbook structure is protected"));
+        }
+        let target_visible = self.wb.sheet(si).is_some_and(|s| s.visibility == Visibility::Visible);
+        let visible_count = self.wb.sheets.iter().filter(|s| s.visibility == Visibility::Visible).count();
+        if self.wb.sheets.len() <= 1 || (target_visible && visible_count <= 1) {
+            return Err(runtime_err(1004, "A workbook must contain at least one visible worksheet."));
+        }
+        let name = self.wb.sheet(si).map(|s| s.name.clone()).unwrap_or_default();
+        let order: Vec<String> = self.wb.sheets.iter().map(|s| s.name.clone()).collect();
+        self.wb.sheets.remove(si);
+        self.wb.names_mut().retain(|n| n.scope != Some(si));
+        self.wb.rewrite_references(&|_, e| gridcraft_formula::adjust::delete_sheet(e, &name, &order));
+        for n in self.wb.names_mut().iter_mut() {
+            if let Some(sc) = n.scope.as_mut()
+                && *sc > si
+            {
+                *sc -= 1;
+            }
+        }
+        if self.active_sheet >= self.wb.sheets.len() || self.active_sheet > si {
+            self.active_sheet = self.active_sheet.saturating_sub(1).min(self.wb.sheets.len().saturating_sub(1));
+        }
+        self.wb.set_active_sheet(self.active_sheet);
+        self.structural = true;
+        self.had_structural = true;
+        self.needs_recalc = true;
+        self.needs_commit_full_recalc = true;
+        Ok(())
     }
 }
 
@@ -628,6 +729,7 @@ impl VbaHost for EngineVbaHost<'_> {
         let lower = member.to_ascii_lowercase();
         match obj {
             HostObj::Application => self.get_application_prop(&lower, args),
+            HostObj::WorksheetFunction => Err(VbaError::HostUnsupported(format!("WorksheetFunction.{member} is a method"))),
             HostObj::Workbooks => self.get_workbooks_prop(&lower, args),
             HostObj::Workbook => self.get_workbook_prop(&lower, args),
             HostObj::Worksheets => self.get_worksheets_prop(&lower, args),
@@ -661,7 +763,7 @@ impl VbaHost for EngineVbaHost<'_> {
             }
             HostObj::Interior { sheet_uid, range } => self.set_interior_prop(sheet_uid, range, &lower, value),
             HostObj::Font { sheet_uid, range } => self.set_font_prop(sheet_uid, range, &lower, value),
-            HostObj::Workbooks | HostObj::Workbook | HostObj::Worksheets => {
+            HostObj::WorksheetFunction | HostObj::Workbooks | HostObj::Workbook | HostObj::Worksheets => {
                 Err(VbaError::HostUnsupported(format!("property assignment `{member}` not supported")))
             }
         }
@@ -674,6 +776,7 @@ impl VbaHost for EngineVbaHost<'_> {
         let lower = member.to_ascii_lowercase();
         match obj {
             HostObj::Application => self.call_application_method(&lower, args),
+            HostObj::WorksheetFunction => self.call_worksheet_function(&lower, args),
             HostObj::Workbook if lower == "activate" => Ok(Variant::Empty),
             HostObj::Worksheets => self.call_worksheets_method(&lower, args),
             HostObj::Worksheet(uid) => self.call_worksheet_method(uid, &lower),
@@ -692,6 +795,12 @@ impl VbaHost for EngineVbaHost<'_> {
     fn input_box(&mut self, prompt: &str, _title: Option<&str>, default: Option<&str>) -> Result<String, VbaError> {
         self.input_prompts.push(prompt.to_string());
         Ok(self.input_queue.pop_front().unwrap_or_else(|| default.unwrap_or_default().to_string()))
+    }
+
+    fn debug_print(&mut self, text: &str) {
+        if self.debug_output.len() < MAX_DEBUG_OUTPUT_LINES {
+            self.debug_output.push(text.to_string());
+        }
     }
 }
 

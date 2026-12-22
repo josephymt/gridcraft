@@ -7,11 +7,11 @@ use serde_json::json;
 
 use crate::SheetApp;
 use crate::dialogs::Dialog;
-use crate::macro_ui::{Kind, entries, entry_label};
+use crate::macro_ui::{Kind, entries, entry_label, note_result};
 use crate::vba_ui::{
-    MsgBoxIcon, UserFormControlKind, VB_CANCEL, VB_NO, VB_OK, VB_YES, VbaEditorTab, VbaMsgBox, VbaSubEntry, enqueue_messages_from_json,
-    forget_closed_docs, handle_vba_run_result, has_form_preview, inspect_trust_prompt, msgbox_buttons, msgbox_icon, open_editor, parse_form_preview,
-    parse_vba_list, parse_vba_messages, show_modals, trust_bar,
+    MAX_DEBUG_OUTPUT_LINES, MsgBoxIcon, UserFormControlKind, VB_CANCEL, VB_NO, VB_OK, VB_YES, VbaEditorTab, VbaMsgBox, VbaSubEntry,
+    enqueue_messages_from_json, forget_closed_docs, handle_vba_run_result, handle_vba_trust_result, has_form_preview, inspect_trust_prompt,
+    msgbox_buttons, msgbox_icon, open_editor, parse_form_preview, parse_vba_list, parse_vba_messages, show_modals, trust_bar,
 };
 
 fn app_with_vba(modules: Vec<VbaModule>, trust: MacroTrust) -> SheetApp {
@@ -328,3 +328,188 @@ fn macro_dialog_entries_include_vba_subs_from_vba_list() {
     assert_eq!(list[0].kind, Kind::Vba);
     assert_eq!(entry_label(&list[0]), "RefreshTotals    (VBA · Sales)");
 }
+
+#[test]
+fn debug_output_captures_run_and_trust_results_and_caps_buffer() {
+    let mut app = app_with_vba(Vec::new(), MacroTrust::Trusted);
+
+    // Capture via macro_ui::note_result for both vba.run (e.g. Alt+F8) and vba.trust (trust bar).
+    note_result(
+        &mut app,
+        "vba.trust",
+        &json!({"trusted": true}),
+        &json!({
+            "trusted": true,
+            "messages": [],
+            "debugOutput": ["boot-1", "boot-2"],
+            "instructions": 9
+        }),
+    );
+    assert_eq!(app.vba.debug_output.iter().cloned().collect::<Vec<_>>(), vec!["boot-1", "boot-2"]);
+    assert_eq!(app.vba.last_run_summary.as_deref(), Some("Workbook_Open (9 instructions)"));
+
+    note_result(
+        &mut app,
+        "vba.run",
+        &json!({"name": "CalcTotals"}),
+        &json!({
+            "name": "CalcTotals",
+            "messages": [],
+            "inputPrompts": [],
+            "debugOutput": ["sum=42"],
+            "instructions": 1
+        }),
+    );
+    assert_eq!(app.vba.debug_output.iter().cloned().collect::<Vec<_>>(), vec!["boot-1", "boot-2", "sum=42"]);
+    assert_eq!(app.vba.last_run_summary.as_deref(), Some("CalcTotals (1 instruction)"));
+
+    // Bounded buffer retains only the newest MAX_DEBUG_OUTPUT_LINES lines.
+    let total = MAX_DEBUG_OUTPUT_LINES + 50;
+    let overflow: Vec<String> = (0..total).map(|i| format!("line-{i}")).collect();
+    let _ = handle_vba_trust_result(&mut app, &json!({"debugOutput": overflow, "instructions": 100}));
+    assert_eq!(app.vba.debug_output.len(), MAX_DEBUG_OUTPUT_LINES);
+    assert_eq!(app.vba.debug_output.front().map(String::as_str), Some("line-50"));
+    assert_eq!(app.vba.debug_output.back().map(String::as_str), Some(format!("line-{}", total - 1).as_str()));
+
+    app.vba.clear_debug_output();
+    assert!(app.vba.debug_output.is_empty());
+    assert!(app.vba.last_run_summary.is_none());
+}
+
+#[test]
+fn editor_immediate_output_pane_renders_debug_lines_and_clears() {
+    let mut app = app_with_vba(
+        vec![VbaModule {
+            name: "Module1".into(),
+            stream_name: "Module1".into(),
+            kind: ModuleKind::Standard,
+            source: "Public Sub Trace()\n    Debug.Print \"hi\"\nEnd Sub".into(),
+        }],
+        MacroTrust::Trusted,
+    );
+    handle_vba_run_result(
+        &mut app,
+        &json!({"name": "Trace"}),
+        &json!({
+            "name": "Trace",
+            "messages": [],
+            "inputPrompts": [],
+            "debugOutput": ["step 1", "total = 42"],
+            "instructions": 18
+        }),
+    );
+    open_editor(&mut app);
+
+    let ctx = egui::Context::default();
+    crate::framework::install_headless(&ctx);
+    ctx.set_fonts(crate::theme::font_definitions());
+    let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))), ..Default::default() };
+    let _ = run_frame(&ctx, raw.clone(), |ui| show_modals(&mut app, ui.ctx()));
+    let out = run_frame(&ctx, raw.clone(), |ui| show_modals(&mut app, ui.ctx()));
+    let text = painted_text(&out);
+    assert!(text.contains("Output (Immediate)"), "{text}");
+    assert!(text.contains("Trace (18 instructions)"), "{text}");
+    assert!(text.contains("step 1"), "{text}");
+    assert!(text.contains("total = 42"), "{text}");
+    assert!(text.contains("Clear"), "{text}");
+
+    app.vba.clear_debug_output();
+    let out = run_frame(&ctx, raw, |ui| show_modals(&mut app, ui.ctx()));
+    let text = painted_text(&out);
+    assert!(text.contains("No Debug.Print output yet."), "{text}");
+    assert!(!text.contains("step 1"), "{text}");
+}
+
+#[test]
+fn document_modules_show_document_badge_without_form_preview_tab() {
+    let this_wb = concat!(
+        "Attribute VB_Name = \"ThisWorkbook\"\n",
+        "Attribute VB_Base = \"0{00020819-0000-0000-C000-000000000046}\"\n",
+        "Attribute VB_PredeclaredId = True\n",
+        "Attribute VB_Exposed = True\n",
+        "Private Sub Workbook_Open()\nEnd Sub\n",
+    );
+    let sheet1 = concat!(
+        "Attribute VB_Name = \"Sheet1\"\n",
+        "Attribute VB_Base = \"0{00020820-0000-0000-C000-000000000046}\"\n",
+        "Attribute VB_PredeclaredId = True\n",
+        "Attribute VB_Exposed = True\n",
+    );
+    assert!(parse_form_preview("ThisWorkbook", this_wb).is_none());
+    assert!(parse_form_preview("Sheet1", sheet1).is_none());
+    assert!(!has_form_preview("document", this_wb));
+    assert!(!has_form_preview("document", sheet1));
+
+    let mut app = app_with_vba(
+        vec![
+            VbaModule { name: "ThisWorkbook".into(), stream_name: "ThisWorkbook".into(), kind: ModuleKind::Document, source: this_wb.into() },
+            VbaModule { name: "Sheet1".into(), stream_name: "Sheet1".into(), kind: ModuleKind::Document, source: sheet1.into() },
+        ],
+        MacroTrust::Trusted,
+    );
+    open_editor(&mut app);
+
+    let ctx = egui::Context::default();
+    crate::framework::install_headless(&ctx);
+    ctx.set_fonts(crate::theme::font_definitions());
+    let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))), ..Default::default() };
+    let _ = run_frame(&ctx, raw.clone(), |ui| show_modals(&mut app, ui.ctx()));
+    let out = run_frame(&ctx, raw, |ui| show_modals(&mut app, ui.ctx()));
+    let text = painted_text(&out);
+    assert!(text.contains("ThisWorkbook  [Document]"), "{text}");
+    assert!(text.contains("Sheet1  [Document]"), "{text}");
+    assert!(!text.contains("Form Preview"), "Document module must not show Form Preview tab: {text}");
+}
+
+#[test]
+fn userform_preview_renders_combobox_listbox_and_frame_controls() {
+    let frm = concat!(
+        "Begin MSForms.UserForm frmShipping\n",
+        "   Caption = \"Shipping Setup\"\n",
+        "   Begin MSForms.Frame fraOptions\n",
+        "      Caption = \"Delivery Options\"\n",
+        "      Begin MSForms.ComboBox cboSpeed\n",
+        "         Text = \"Standard;Express;Overnight\"\n",
+        "      End\n",
+        "      Begin MSForms.ListBox lstRegions\n",
+        "         Text = \"North;South;West\"\n",
+        "      End\n",
+        "   End\n",
+        "   Begin MSForms.CommandButton btnSave\n",
+        "      Caption = \"Save\"\n",
+        "   End\n",
+        "End\n",
+        "Public Sub btnSave_Click()\nEnd Sub\n",
+    );
+    let spec = parse_form_preview("frmShipping", frm).expect("parsed shipping form");
+    assert_eq!(spec.controls.len(), 4);
+    assert_eq!(spec.controls[0].kind, UserFormControlKind::Frame);
+    assert_eq!(spec.controls[1].kind, UserFormControlKind::ComboBox);
+    assert_eq!(spec.controls[2].kind, UserFormControlKind::ListBox);
+    assert_eq!(spec.controls[3].kind, UserFormControlKind::CommandButton);
+
+    let mut app = app_with_vba(
+        vec![VbaModule { name: "frmShipping".into(), stream_name: "frmShipping".into(), kind: ModuleKind::Document, source: frm.into() }],
+        MacroTrust::Trusted,
+    );
+    open_editor(&mut app);
+    if let Some(ed) = app.vba.editor.as_mut() {
+        ed.tab = VbaEditorTab::FormPreview;
+    }
+
+    let ctx = egui::Context::default();
+    crate::framework::install_headless(&ctx);
+    ctx.set_fonts(crate::theme::font_definitions());
+    let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))), ..Default::default() };
+    let _ = run_frame(&ctx, raw.clone(), |ui| show_modals(&mut app, ui.ctx()));
+    let out = run_frame(&ctx, raw, |ui| show_modals(&mut app, ui.ctx()));
+    let text = painted_text(&out);
+    assert!(text.contains("Shipping Setup"), "{text}");
+    assert!(text.contains("Delivery Options"), "{text}");
+    assert!(text.contains("Standard"), "{text}");
+    assert!(text.contains("North"), "{text}");
+    assert!(text.contains("South"), "{text}");
+    assert!(text.contains("West"), "{text}");
+    assert!(text.contains("Save"), "{text}");
+}
+

@@ -641,6 +641,302 @@ End Sub
     let mut s = session_with_modules(vec![doc_module("ThisWorkbook", open_src)], MacroTrust::Untrusted);
     let out = s.execute("vba.trust", json!({"trusted": true, "runOpen": false}))?;
     assert_eq!(out["trusted"], json!(true));
+    assert_eq!(out["debugOutput"], json!([]));
     assert_eq!(s.doc()?.wb.sheet(0).ok_or("s")?.value(cell_ref("A1")?), Value::Empty);
     Ok(())
 }
+
+#[test]
+fn vba_xlsxwriter_macro01_recorded_macro_and_app_props() -> TestResult {
+    let src = r#"
+Attribute VB_Name = "Module1"
+Sub Macro1()
+Attribute Macro1.VB_ProcData.VB_Invoke_Func = " \n14"
+    Range("A1").Select
+    ActiveCell.FormulaR1C1 = "123"
+    Range("A1").Copy
+    Application.CutCopyMode = False
+    Application.DisplayAlerts = False
+    Application.StatusBar = "Working..."
+    Range("B1").Value = Application.CutCopyMode
+    Range("B2").Value = Application.DisplayAlerts
+    Range("B3").Value = Application.StatusBar
+    Application.StatusBar = False
+    Range("B4").Value = Application.StatusBar
+End Sub
+"#;
+    let mut s = session_with_modules(vec![std_module("Module1", src)], MacroTrust::Trusted);
+    let res = s.execute("vba.run", json!({"name": "Macro1"}))?;
+    assert_eq!(res["name"], json!("Macro1"));
+    let sh = s.doc()?.wb.sheet(0).ok_or("sheet")?;
+    assert_eq!(sh.value(cell_ref("A1")?), Value::Number(123.0));
+    assert_eq!(sh.value(cell_ref("B1")?), Value::Bool(false));
+    assert_eq!(sh.value(cell_ref("B2")?), Value::Bool(false));
+    assert_eq!(sh.value(cell_ref("B3")?), Value::text("Working..."));
+    assert_eq!(sh.value(cell_ref("B4")?), Value::Bool(false));
+    Ok(())
+}
+
+#[test]
+fn vba_range_formula_r1c1_get_set_and_recalc() -> TestResult {
+    let src = r#"
+Public Sub TestR1C1()
+    Range("A1").Value = 10
+    Range("A2").Value = 20
+    Range("A3").Value = 30
+    Range("B1").Value = 5
+    Range("B2").Value = 7
+
+    ' Relative R1C1 formula: at C2 -> =C1+B2 (C1 is empty = 0, B2 = 7)
+    Range("C1").FormulaR1C1 = "=RC[-2]+RC[-1]"
+    Range("C2").FormulaR1C1 = "=R[-1]C+RC[-1]"
+    Range("A4").FormulaR1C1 = "=SUM(R1C1:R3C1)"
+
+    ' Multi-cell broadcast R1C1 writes each cell relative to itself
+    Range("D1:D2").FormulaR1C1 = "=RC[-3]*2"
+
+    ' String literal containing R1C1 must stay untouched
+    Range("E1").FormulaR1C1 = "=""R1C1:"" & R1C1"
+
+    ' Non-formula scalar coercion via FormulaR1C1
+    Range("E2").FormulaR1C1 = "456"
+
+    ' Read back scalar and 2D array FormulaR1C1
+    Range("F1").Value = Range("C2").FormulaR1C1
+    Range("F2").Value = Range("A4").FormulaR1C1
+    Range("F3").Value = Range("E2").FormulaR1C1
+
+    Dim arr As Variant
+    arr = Range("D1:D2").FormulaR1C1
+    Range("F4").Value = arr(1, 1)
+    Range("F5").Value = arr(2, 1)
+
+    ' Verify calculated values trigger recalc
+    Range("G1").Value = Range("C1").Value
+    Range("G2").Value = Range("C2").Value
+    Range("G3").Value = Range("A4").Value
+    Range("G4").Value = Range("D1").Value
+    Range("G5").Value = Range("D2").Value
+    Range("G6").Value = Range("E1").Value
+
+    ' Cross-sheet R1C1 (unquoted and quoted)
+    Worksheets("Data Sheet").Range("A1").Value = 99
+    Range("H1").FormulaR1C1 = "='Data Sheet'!R1C1+1"
+    Range("H2").Value = Range("H1").Value
+End Sub
+"#;
+    let mut wb = Workbook::new();
+    wb.sheets.push(Arc::new(gridcraft_model::Sheet::new("Data Sheet")));
+    run_vba(&mut wb, src, "TestR1C1")?;
+    let sh = wb.sheet(0).ok_or("sheet")?;
+    assert_eq!(sh.value(cell_ref("G1")?), Value::Number(15.0));
+    assert_eq!(sh.value(cell_ref("G2")?), Value::Number(22.0));
+    assert_eq!(sh.value(cell_ref("G3")?), Value::Number(60.0));
+    assert_eq!(sh.value(cell_ref("G4")?), Value::Number(20.0));
+    assert_eq!(sh.value(cell_ref("G5")?), Value::Number(40.0));
+    assert_eq!(sh.value(cell_ref("G6")?), Value::text("R1C1:10"));
+    assert_eq!(sh.value(cell_ref("E2")?), Value::Number(456.0));
+    assert_eq!(sh.value(cell_ref("F1")?), Value::text("=R[-1]C+RC[-1]"));
+    assert_eq!(sh.value(cell_ref("F2")?), Value::text("=SUM(R1C1:R3C1)"));
+    assert_eq!(sh.value(cell_ref("F3")?), Value::text("456"));
+    assert_eq!(sh.value(cell_ref("F4")?), Value::text("=RC[-3]*2"));
+    assert_eq!(sh.value(cell_ref("F5")?), Value::text("=RC[-3]*2"));
+    assert_eq!(sh.value(cell_ref("H2")?), Value::Number(100.0));
+    Ok(())
+}
+
+#[test]
+fn vba_worksheet_function_and_error_1004() -> TestResult {
+    let src = r#"
+Public Sub TestWorksheetFunctions()
+    Range("A1").Value = "Apple"
+    Range("A2").Value = "Banana"
+    Range("A3").Value = "Cherry"
+    Range("B1").Value = 10
+    Range("B2").Value = 25
+    Range("B3").Value = 40
+    Range("C1").Formula = "=B1*2"
+
+    ' Application.WorksheetFunction calls + bare global WorksheetFunction
+    Range("D1").Value = Application.WorksheetFunction.Sum(Range("B1:B3"))
+    Range("D2").Value = WorksheetFunction.Average(Range("B1:B3"))
+    Range("D3").Value = Application.WorksheetFunction.VLookup("Banana", Range("A1:B3"), 2, False)
+    Range("D4").Value = Application.WorksheetFunction.CountIf(Range("B1:B3"), ">15")
+    Range("D5").Value = Application.WorksheetFunction.SumIf(Range("A1:A3"), "Cherry", Range("B1:B3"))
+    Range("D6").Value = Application.WorksheetFunction.Index(Range("A1:B3"), 3, 1)
+    Range("D7").Value = Application.WorksheetFunction.Match("Banana", Range("A1:A3"), 0)
+    Range("D8").Value = Application.WorksheetFunction.Round(12.3456, 2)
+    Range("D9").Value = Application.WorksheetFunction.Sum(Range("C1"), 5)
+
+    ' #N/A inside WorksheetFunction must raise runtime error 1004
+    On Error Resume Next
+    Dim missing As Variant
+    missing = Application.WorksheetFunction.VLookup("NoSuchKey", Range("A1:B3"), 2, False)
+    Range("E1").Value = Err.Number
+    Err.Clear
+    On Error GoTo 0
+End Sub
+"#;
+    let mut wb = Workbook::new();
+    run_vba(&mut wb, src, "TestWorksheetFunctions")?;
+    let sh = wb.sheet(0).ok_or("sheet")?;
+    assert_eq!(sh.value(cell_ref("D1")?), Value::Number(75.0));
+    assert_eq!(sh.value(cell_ref("D2")?), Value::Number(25.0));
+    assert_eq!(sh.value(cell_ref("D3")?), Value::Number(25.0));
+    assert_eq!(sh.value(cell_ref("D4")?), Value::Number(2.0));
+    assert_eq!(sh.value(cell_ref("D5")?), Value::Number(40.0));
+    assert_eq!(sh.value(cell_ref("D6")?), Value::text("Cherry"));
+    assert_eq!(sh.value(cell_ref("D7")?), Value::Number(2.0));
+    assert_eq!(sh.value(cell_ref("D8")?), Value::Number(12.35));
+    assert_eq!(sh.value(cell_ref("D9")?), Value::Number(25.0));
+    assert_eq!(sh.value(cell_ref("E1")?), Value::Number(1004.0));
+    Ok(())
+}
+
+#[test]
+fn vba_range_find_entire_row_col_has_formula_sort_sizes_and_sheet_delete() -> TestResult {
+    let src = r#"
+Public Sub TestObjectModel()
+    Range("A1").Value = "Item"
+    Range("B1").Value = "Score"
+    Range("A2").Value = "Charlie"
+    Range("B2").Value = 30
+    Range("A3").Value = "Alpha"
+    Range("B3").Value = 10
+    Range("A4").Value = "Bravo"
+    Range("B4").Value = 20
+
+    ' Range.Find hit (case-insensitive) and miss (Is Nothing)
+    Dim hit As Object
+    Set hit = Range("A1:B4").Find("alpha")
+    If Not hit Is Nothing Then
+        Range("D1").Value = hit.Address
+    End If
+    Dim miss As Object
+    Set miss = Range("A1:B4").Find("Zulu")
+    Range("D2").Value = (miss Is Nothing)
+
+    ' Range.EntireRow and Range.EntireColumn
+    Range("D3").Value = Range("B2").EntireRow.Address
+    Range("D4").Value = Range("B2").EntireColumn.Address
+
+    ' Range.HasFormula: False / True / Null (mixed)
+    Range("E1").Formula = "=1+1"
+    Range("E2").Formula = "=2+2"
+    Range("E3").Value = 9
+    Range("D5").Value = Range("E1:E2").HasFormula
+    Range("D6").Value = Range("E3").HasFormula
+    Range("D7").Value = IsNull(Range("E1:E3").HasFormula)
+
+    ' Range.RowHeight and Range.ColumnWidth
+    Range("A1").RowHeight = 30
+    Range("A1").ColumnWidth = 20
+    Range("D8").Value = Range("A1").RowHeight
+    Range("D9").Value = Range("A1").ColumnWidth
+
+    ' Range.Sort descending by Score with header
+    Range("A1:B4").Sort Key1:=Range("B1"), Order1:=xlDescending, Header:=xlYes
+
+    ' Worksheet.Delete
+    Dim extra As Object
+    Set extra = Worksheets.Add
+    extra.Name = "TempSheet"
+    Worksheets("Sheet1").Range("D10").Value = Worksheets.Count
+    Worksheets("TempSheet").Delete
+    Worksheets("Sheet1").Range("D11").Value = Worksheets.Count
+
+    ' Deleting the last visible sheet must raise error 1004
+    On Error Resume Next
+    Worksheets("Sheet1").Delete
+    Worksheets("Sheet1").Range("D12").Value = Err.Number
+    Err.Clear
+    On Error GoTo 0
+End Sub
+"#;
+    let mut wb = Workbook::new();
+    run_vba(&mut wb, src, "TestObjectModel")?;
+    let sh = wb.sheet(0).ok_or("sheet")?;
+    assert_eq!(sh.value(cell_ref("D1")?), Value::text("$A$3"));
+    assert_eq!(sh.value(cell_ref("D2")?), Value::Bool(true));
+    assert_eq!(sh.value(cell_ref("D3")?), Value::text("$2:$2"));
+    assert_eq!(sh.value(cell_ref("D4")?), Value::text("$B:$B"));
+    assert_eq!(sh.value(cell_ref("D5")?), Value::Bool(true));
+    assert_eq!(sh.value(cell_ref("D6")?), Value::Bool(false));
+    assert_eq!(sh.value(cell_ref("D7")?), Value::Bool(true));
+    assert_eq!(sh.value(cell_ref("D8")?), Value::Number(30.0));
+    assert_eq!(sh.value(cell_ref("D9")?), Value::Number(20.0));
+    assert!((sh.row_height(0) - 40.0).abs() < 1e-3);
+    assert!((sh.col_width(0) - 145.0).abs() < 1e-3);
+    // Header row stayed at row 1, data rows sorted descending (30, 20, 10)
+    assert_eq!(sh.value(cell_ref("A1")?), Value::text("Item"));
+    assert_eq!(sh.value(cell_ref("A2")?), Value::text("Charlie"));
+    assert_eq!(sh.value(cell_ref("B2")?), Value::Number(30.0));
+    assert_eq!(sh.value(cell_ref("A3")?), Value::text("Bravo"));
+    assert_eq!(sh.value(cell_ref("B3")?), Value::Number(20.0));
+    assert_eq!(sh.value(cell_ref("A4")?), Value::text("Alpha"));
+    assert_eq!(sh.value(cell_ref("B4")?), Value::Number(10.0));
+    // Worksheet.Delete removed TempSheet cleanly and refused deleting last sheet
+    assert_eq!(sh.value(cell_ref("D10")?), Value::Number(2.0));
+    assert_eq!(sh.value(cell_ref("D11")?), Value::Number(1.0));
+    assert_eq!(sh.value(cell_ref("D12")?), Value::Number(1004.0));
+    assert_eq!(wb.sheets.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn vba_debug_print_capture_and_document_module_kind_classification() -> TestResult {
+    let this_wb_src = r#"Attribute VB_Name = "ThisWorkbook"
+Attribute VB_Base = "0{00020819-0000-0000-C000-000000000046}"
+Attribute VB_GlobalNameSpace = False
+Attribute VB_Creatable = False
+Attribute VB_PredeclaredId = True
+Attribute VB_Exposed = True
+Attribute VB_TemplateDerived = False
+Attribute VB_Customizable = True
+Private Sub Workbook_Open()
+    Debug.Print "open-log"
+End Sub
+"#;
+    let sheet1_src = r#"Attribute VB_Name = "Sheet1"
+Attribute VB_Base = "0{00020820-0000-0000-C000-000000000046}"
+Attribute VB_Creatable = False
+Attribute VB_Customizable = True
+"#;
+    let class_src = r#"Attribute VB_Name = "MyClass"
+Attribute VB_Creatable = False
+Public X As Long
+"#;
+    let mod1_src = r#"Attribute VB_Name = "Mod1"
+Public Sub EmitLogs()
+    Dim n As Long
+    n = 42
+    Debug.Print "hello"
+    Debug.Print "n="; n
+End Sub
+"#;
+    let mut s = session_with_modules(
+        vec![
+            doc_module("ThisWorkbook", this_wb_src),
+            doc_module("Sheet1", sheet1_src),
+            doc_module("MyClass", class_src),
+            std_module("Mod1", mod1_src),
+        ],
+        MacroTrust::Untrusted,
+    );
+
+    let listed = s.execute("vba.list", json!({}))?;
+    let mods = listed["modules"].as_array().ok_or("modules")?;
+    let kind_of = |name: &str| mods.iter().find(|m| m["name"] == name).and_then(|m| m["kind"].as_str()).unwrap_or("");
+    assert_eq!(kind_of("ThisWorkbook"), "document");
+    assert_eq!(kind_of("Sheet1"), "document");
+    assert_eq!(kind_of("MyClass"), "class");
+    assert_eq!(kind_of("Mod1"), "standard");
+
+    let trusted = s.execute("vba.trust", json!({"trusted": true, "runOpen": true}))?;
+    assert_eq!(trusted["debugOutput"], json!(["open-log"]));
+
+    let ran = s.execute("vba.run", json!({"name": "EmitLogs"}))?;
+    assert_eq!(ran["debugOutput"], json!(["hello", "n=42"]));
+    Ok(())
+}
+

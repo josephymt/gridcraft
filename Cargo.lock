@@ -3396,6 +3396,7 @@ version = "0.20.0"
 dependencies = [
  "cfb",
  "chrono",
+ "encoding_rs",
  "regex",
  "serde",
  "thiserror 2.0.21",

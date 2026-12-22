@@ -22,7 +22,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Trust VBA Macros",
             ["Automate", "Scripting Tools"],
             None,
-            "{trusted?: bool (default true), runOpen?: bool (default true)} → {trusted, messages: [{prompt, title, buttons}]}",
+            "{trusted?: bool (default true), runOpen?: bool (default true)} → {trusted, messages: [{prompt, title, buttons}], debugOutput: [String]}",
             has_doc,
             trust
         ),
@@ -40,7 +40,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Run VBA Macro",
             [],
             None,
-            "{name, inputs?: [String], maxInstructions?: u64, approve?: bool} → {name, messages: [{prompt, title, buttons}], inputPrompts: [String], instructions, screenUpdating}",
+            "{name, inputs?: [String], maxInstructions?: u64, approve?: bool} → {name, messages: [{prompt, title, buttons}], inputPrompts: [String], debugOutput: [String], instructions, screenUpdating}",
             has_doc,
             run
         ),
@@ -62,6 +62,11 @@ fn module_kind_str(kind: ModuleKind, source: &str) -> &'static str {
         ModuleKind::Document => {
             if gridcraft_vba::parse_userform_spec(source).is_some() {
                 "form"
+            } else if source.contains("00020819-")
+                || source.contains("00020820-")
+                || source.contains("Attribute VB_Customizable = True")
+            {
+                "document"
             } else if source.contains("Attribute VB_Creatable") {
                 "class"
             } else {
@@ -119,14 +124,15 @@ fn trust(s: &mut Session, p: &Json) -> Result<Json> {
         d.calc.recalc_all(wb);
         d.revision += 1;
     }
-    let messages = if trusted && !was_trusted && run_open {
+    let open = if trusted && !was_trusted && run_open {
         fire_workbook_open(s, true)?
     } else {
-        Vec::new()
+        OpenEventOutcome::default()
     };
     Ok(json!({
         "trusted": trusted,
-        "messages": messages_json(&messages),
+        "messages": messages_json(&open.messages),
+        "debugOutput": open.debug_output,
     }))
 }
 
@@ -201,9 +207,16 @@ fn parse_max_instructions(p: &Json) -> Result<u64> {
 struct VbaRunOutcome {
     messages: Vec<VbaMessage>,
     input_prompts: Vec<String>,
+    debug_output: Vec<String>,
     instructions: u64,
     screen_updating: bool,
     enable_events: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct OpenEventOutcome {
+    pub(crate) messages: Vec<VbaMessage>,
+    pub(crate) debug_output: Vec<String>,
 }
 
 fn run(s: &mut Session, p: &Json) -> Result<Json> {
@@ -226,6 +239,7 @@ fn run(s: &mut Session, p: &Json) -> Result<Json> {
         "name": name,
         "messages": messages_json(&outcome.messages),
         "inputPrompts": outcome.input_prompts,
+        "debugOutput": outcome.debug_output,
         "instructions": outcome.instructions,
         "screenUpdating": outcome.screen_updating,
     }))
@@ -267,6 +281,7 @@ fn execute_vba_in_edit(
         };
         let messages = host.take_messages();
         let input_prompts = host.take_input_prompts();
+        let debug_output = host.take_debug_output();
         let screen_updating = host.screen_updating();
         let next_enable_events = host.enable_events();
         let dirty = host.take_dirty_cells();
@@ -287,7 +302,14 @@ fn execute_vba_in_edit(
         if final_cell != active_cell || final_sel != selection_range {
             *cx.sel = Selection { active: final_cell, anchor: final_sel.start, ranges: vec![final_sel] };
         }
-        Ok(VbaRunOutcome { messages, input_prompts, instructions, screen_updating, enable_events: next_enable_events })
+        Ok(VbaRunOutcome {
+            messages,
+            input_prompts,
+            debug_output,
+            instructions,
+            screen_updating,
+            enable_events: next_enable_events,
+        })
     });
     s.in_vba_event = prev_event;
     let outcome = outcome?;
@@ -329,25 +351,25 @@ fn set_module(s: &mut Session, p: &Json) -> Result<Json> {
 /// Runs `ThisWorkbook.Workbook_Open` if the active workbook is trusted, events are enabled, and the
 /// procedure exists. When `undoable` is true, mutations are wrapped in a single `"Workbook_Open"`
 /// undo group.
-pub(crate) fn fire_workbook_open(s: &mut Session, undoable: bool) -> Result<Vec<VbaMessage>> {
+pub(crate) fn fire_workbook_open(s: &mut Session, undoable: bool) -> Result<OpenEventOutcome> {
     if s.in_vba_event || !s.vba_enable_events() || s.journal_paused != 0 {
-        return Ok(Vec::new());
+        return Ok(OpenEventOutcome::default());
     }
     let should_run = {
-        let Ok(d) = s.doc() else { return Ok(Vec::new()) };
+        let Ok(d) = s.doc() else { return Ok(OpenEventOutcome::default()) };
         if !d.wb.is_macros_trusted() {
-            return Ok(Vec::new());
+            return Ok(OpenEventOutcome::default());
         }
-        let Some(project) = d.wb.vba_project.as_deref() else { return Ok(Vec::new()) };
+        let Some(project) = d.wb.vba_project.as_deref() else { return Ok(OpenEventOutcome::default()) };
         let prog = compile_lenient(project);
         prog.has_module_proc("ThisWorkbook", "Workbook_Open")
     };
     if !should_run {
-        return Ok(Vec::new());
+        return Ok(OpenEventOutcome::default());
     }
     let run_fn = |s: &mut Session| {
         execute_vba_in_edit(s, false, VmConfig::default(), Vec::new(), |_, vm| vm.call_module_sub("ThisWorkbook", "Workbook_Open", &[]))
-            .map(|o| o.messages)
+            .map(|o| OpenEventOutcome { messages: o.messages, debug_output: o.debug_output })
     };
     if undoable { s.grouped("Workbook_Open", run_fn) } else { run_fn(s) }
 }

@@ -54,6 +54,9 @@ pub trait VbaHost {
     fn input_box(&mut self, _prompt: &str, _title: Option<&str>, default: Option<&str>) -> Result<String, VbaError> {
         Ok(default.unwrap_or_default().to_string())
     }
+
+    /// Receives output from VBA `Debug.Print` statements.
+    fn debug_print(&mut self, _text: &str) {}
 }
 
 /// Default no-op host used when running standalone VBA scripts or UDF tests without a UI/engine.

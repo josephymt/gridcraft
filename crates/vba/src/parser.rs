@@ -1,8 +1,8 @@
 //! Recursive-descent parser for VBA modules, procedures, statements, and expressions.
 
 use crate::ast::{
-    BinaryOp, CallArg, CaseArm, ConstDecl, ErrorAction, ExitKind, Expr, ParamDecl, ParsedModule, PassMode, ProcDecl, ProcKind, ResumeTarget,
-    Stmt, UnaryOp, VarDecl, Visibility,
+    BinaryOp, CallArg, CaseArm, ConstDecl, EnumDecl, EnumMemberDecl, ErrorAction, ExitKind, Expr, ParamDecl, ParsedModule, PassMode,
+    PrintItem, PrintSep, ProcDecl, ProcKind, ResumeTarget, Stmt, UnaryOp, VarDecl, Visibility,
 };
 use crate::error::VbaError;
 use crate::lexer::{Keyword, Span, Token, TokenKind, tokenize};
@@ -140,7 +140,14 @@ impl Parser {
     }
 
     fn parse_module(&mut self) -> Result<ParsedModule, VbaError> {
-        let mut module = ParsedModule { option_base: 0, option_explicit: false, vars: Vec::new(), consts: Vec::new(), procs: Vec::new() };
+        let mut module = ParsedModule {
+            option_base: 0,
+            option_explicit: false,
+            vars: Vec::new(),
+            consts: Vec::new(),
+            enums: Vec::new(),
+            procs: Vec::new(),
+        };
         loop {
             self.skip_seps();
             if self.at_eof() {
@@ -199,7 +206,9 @@ impl Parser {
         } else if self.eat_kw(Keyword::Const) {
             module.consts.extend(self.parse_const_decls(vis)?);
             self.expect_seps()?;
-        } else if self.at_ident_ci("declare") || self.at_ident_ci("type") || self.at_ident_ci("enum") {
+        } else if self.at_ident_ci("enum") {
+            module.enums.push(self.parse_enum(vis)?);
+        } else if self.at_ident_ci("declare") || self.at_ident_ci("type") {
             self.skip_block_or_line()?;
         } else if vis != Visibility::Public || matches!(self.peek().kind, TokenKind::Ident(_)) {
             module.vars.extend(self.parse_var_decls(vis)?);
@@ -210,8 +219,39 @@ impl Parser {
         Ok(())
     }
 
+    fn parse_enum(&mut self, visibility: Visibility) -> Result<EnumDecl, VbaError> {
+        self.bump(); // Enum
+        let name = self.expect_ident()?;
+        self.expect_seps()?;
+        let mut members = Vec::new();
+        loop {
+            self.skip_seps();
+            if self.at_eof() {
+                return Err(self.err("unterminated Enum block"));
+            }
+            if self.at_kw(Keyword::End)
+                && self.peek_at(1).is_some_and(|t| matches!(&t.kind, TokenKind::Ident(s) if s.eq_ignore_ascii_case("enum")))
+            {
+                self.bump();
+                self.bump();
+                self.expect_seps()?;
+                break;
+            }
+            let member_name = self.expect_ident()?;
+            let value = if self.peek().kind == TokenKind::Eq {
+                self.bump();
+                Some(self.parse_expr()?)
+            } else {
+                None
+            };
+            self.expect_seps()?;
+            members.push(EnumMemberDecl { name: member_name, value });
+        }
+        Ok(EnumDecl { name, visibility, members })
+    }
+
     fn skip_block_or_line(&mut self) -> Result<(), VbaError> {
-        let is_block = self.at_ident_ci("type") || self.at_ident_ci("enum");
+        let is_block = self.at_ident_ci("type");
         self.skip_to_sep();
         self.skip_seps();
         if is_block {
@@ -248,8 +288,9 @@ impl Parser {
         self.bump();
         let mut params = Vec::new();
         while self.peek().kind != TokenKind::RParen {
-            let optional = self.eat_kw(Keyword::Optional);
-            let mode = if self.eat_kw(Keyword::ByVal) {
+            let is_param_array = self.eat_ident_ci("paramarray");
+            let optional = !is_param_array && self.eat_kw(Keyword::Optional);
+            let mode = if is_param_array || self.eat_kw(Keyword::ByVal) {
                 PassMode::ByVal
             } else {
                 let _ = self.eat_kw(Keyword::ByRef);
@@ -264,7 +305,7 @@ impl Parser {
                 self.bump();
                 true
             } else {
-                false
+                is_param_array
             };
             let type_name = if self.eat_kw(Keyword::As) { Some(self.parse_type_name()?) } else { None };
             let default = if self.peek().kind == TokenKind::Eq {
@@ -273,8 +314,11 @@ impl Parser {
             } else {
                 None
             };
-            params.push(ParamDecl { name, mode, optional, is_array, type_name, default });
+            params.push(ParamDecl { name, mode, optional, is_array, is_param_array, type_name, default });
             if self.peek().kind == TokenKind::Comma {
+                if is_param_array {
+                    return Err(self.err("ParamArray must be the last parameter"));
+                }
                 self.bump();
             } else {
                 break;
@@ -384,6 +428,10 @@ impl Parser {
             if self.at_eof() || self.at_block_end(terminators) {
                 break;
             }
+            if self.at_ident_ci("attribute") && matches!(self.peek_at(1).map(|t| &t.kind), Some(TokenKind::Ident(_))) {
+                self.skip_to_sep();
+                continue;
+            }
             stmts.push(self.parse_stmt()?);
         }
         Ok(stmts)
@@ -408,7 +456,53 @@ impl Parser {
         }
     }
 
+    fn at_debug_print(&self) -> bool {
+        self.at_ident_ci("debug")
+            && matches!(self.peek_at(1).map(|t| &t.kind), Some(TokenKind::Dot))
+            && matches!(self.peek_at(2).map(|t| &t.kind), Some(TokenKind::Ident(s)) if s.eq_ignore_ascii_case("print"))
+    }
+
+    fn parse_debug_print(&mut self, inline: bool) -> Result<Stmt, VbaError> {
+        self.bump(); // Debug
+        self.bump(); // .
+        self.bump(); // Print
+        let mut items = Vec::new();
+        while !self.at_inline_stmt_end(inline) {
+            if self.peek().kind == TokenKind::Semicolon {
+                self.bump();
+                items.push(PrintItem { expr: None, sep: PrintSep::Semi });
+                continue;
+            }
+            if self.peek().kind == TokenKind::Comma {
+                self.bump();
+                items.push(PrintItem { expr: None, sep: PrintSep::Comma });
+                continue;
+            }
+            let expr = self.parse_expr()?;
+            let sep = if self.peek().kind == TokenKind::Semicolon {
+                self.bump();
+                PrintSep::Semi
+            } else if self.peek().kind == TokenKind::Comma {
+                self.bump();
+                PrintSep::Comma
+            } else {
+                PrintSep::None
+            };
+            items.push(PrintItem { expr: Some(expr), sep });
+            if sep == PrintSep::None {
+                break;
+            }
+        }
+        if !inline {
+            self.expect_seps()?;
+        }
+        Ok(Stmt::DebugPrint(items))
+    }
+
     fn parse_stmt(&mut self) -> Result<Stmt, VbaError> {
+        if self.at_debug_print() {
+            return self.parse_debug_print(false);
+        }
         let tok = self.peek().kind.clone();
         match tok {
             TokenKind::Kw(Keyword::Dim) => {
@@ -602,31 +696,35 @@ impl Parser {
             if matches!(self.peek().kind, TokenKind::Newline | TokenKind::Eof | TokenKind::Kw(Keyword::Else)) {
                 break;
             }
-            let stmt = match self.peek().kind {
-                TokenKind::Kw(Keyword::Exit) => self.parse_exit_inline()?,
-                TokenKind::Kw(Keyword::GoTo) => {
-                    self.bump();
-                    Stmt::GoTo(self.expect_label_name()?)
-                }
-                TokenKind::Kw(Keyword::Set) => {
-                    self.bump();
-                    let target = self.parse_postfix()?;
-                    if self.peek().kind != TokenKind::Eq {
-                        return Err(self.err("expected `=` in Set statement"));
+            let stmt = if self.at_debug_print() {
+                self.parse_debug_print(true)?
+            } else {
+                match self.peek().kind {
+                    TokenKind::Kw(Keyword::Exit) => self.parse_exit_inline()?,
+                    TokenKind::Kw(Keyword::GoTo) => {
+                        self.bump();
+                        Stmt::GoTo(self.expect_label_name()?)
                     }
-                    self.bump();
-                    Stmt::Assign { target, value: self.parse_expr()?, is_set: true }
+                    TokenKind::Kw(Keyword::Set) => {
+                        self.bump();
+                        let target = self.parse_postfix()?;
+                        if self.peek().kind != TokenKind::Eq {
+                            return Err(self.err("expected `=` in Set statement"));
+                        }
+                        self.bump();
+                        Stmt::Assign { target, value: self.parse_expr()?, is_set: true }
+                    }
+                    TokenKind::Ident(ref name)
+                        if name.eq_ignore_ascii_case("open")
+                            && !matches!(
+                                self.peek_at(1).map(|t| &t.kind),
+                                Some(TokenKind::Eq | TokenKind::Dot | TokenKind::Colon | TokenKind::Newline | TokenKind::Eof) | None
+                            ) =>
+                    {
+                        self.parse_open_stmt_inline()?
+                    }
+                    _ => self.parse_assign_or_call(true)?,
                 }
-                TokenKind::Ident(ref name)
-                    if name.eq_ignore_ascii_case("open")
-                        && !matches!(
-                            self.peek_at(1).map(|t| &t.kind),
-                            Some(TokenKind::Eq | TokenKind::Dot | TokenKind::Colon | TokenKind::Newline | TokenKind::Eof) | None
-                        ) =>
-                {
-                    self.parse_open_stmt_inline()?
-                }
-                _ => self.parse_assign_or_call(true)?,
             };
             out.push(stmt);
             if self.peek().kind == TokenKind::Colon {
@@ -1219,6 +1317,35 @@ End Function
         assert!(matches!(p.body[1], Stmt::If { .. }));
         assert!(matches!(p.body[2], Stmt::Select { .. }));
         assert!(matches!(p.body[3], Stmt::For { .. }));
+        Ok(())
+    }
+
+    #[test]
+    fn skips_procedure_body_attributes_and_parses_enum_paramarray_debug_print() -> Result<(), Box<dyn std::error::Error>> {
+        let src = r#"
+Attribute VB_Name = "Module1"
+Public Enum Status
+    Pending
+    Active = 10
+    Closed
+End Enum
+
+Sub Macro1(ByVal label As String, ParamArray items() As Variant)
+Attribute Macro1.VB_ProcData.VB_Invoke_Func = " \n14"
+    Debug.Print "x="; label, items(0)
+End Sub
+"#;
+        let m = parse_module(src)?;
+        assert_eq!(m.enums.len(), 1);
+        assert_eq!(m.enums[0].name, "Status");
+        assert_eq!(m.enums[0].members.len(), 3);
+        assert_eq!(m.procs.len(), 1);
+        let p = &m.procs[0];
+        assert_eq!(p.params.len(), 2);
+        assert!(p.params[1].is_param_array);
+        assert!(p.params[1].is_array);
+        assert_eq!(p.body.len(), 1);
+        assert!(matches!(p.body[0], Stmt::DebugPrint(_)));
         Ok(())
     }
 }
