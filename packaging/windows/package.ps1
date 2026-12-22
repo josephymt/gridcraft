@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build, sign and package GridCraft for Windows.
+  Build, sign and package GridCraft+ for Windows.
 
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
@@ -59,7 +59,7 @@ if (-not $Nightly) {
   if (-not $env:GRIDCRAFT_BUILD_DATE) { $env:GRIDCRAFT_BUILD_DATE = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd') }
 }
 
-Write-Output "GridCraft $Version for Windows $Arch ($Target)"
+Write-Output "GridCraft+ $Version for Windows $Arch ($Target)"
 
 # The nightly channel is its own producer: a GUI-only intermediate for the trusted signing job, never
 # this MSI/portable/CLI contract.
@@ -98,7 +98,7 @@ foreach ($check in @(@('gridcraft.exe', 2), @('gridcraft-cli.exe', 3))) {
 }
 # The nightly flavor has its own identity; shipping it as the stable app would hand a nightly window
 # the stable taskbar identity, data folder and update channel (#16335).
-if ((Get-Item -LiteralPath (Join-Path $Bin 'gridcraft.exe')).VersionInfo.ProductName -eq 'GridCraft Nightly') {
+if ((Get-Item -LiteralPath (Join-Path $Bin 'gridcraft.exe')).VersionInfo.ProductName -in @('GridCraft Nightly', 'GridCraft+ Nightly')) {
   throw 'a nightly executable cannot be packaged as stable'
 }
 $Stage = Join-Path $TargetDir "windows-package\$Arch"

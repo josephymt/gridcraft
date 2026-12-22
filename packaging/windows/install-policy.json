@@ -95,13 +95,13 @@
       "-1",
       "Software\\GridCraft\\Capabilities",
       "ApplicationName",
-      "GridCraft"
+      "GridCraft+"
     ],
     [
       "-1",
       "Software\\GridCraft\\Capabilities",
       "ApplicationDescription",
-      "Open-source spreadsheet for .xlsx, CSV and TSV files"
+      "Open-source spreadsheet with pure-Rust VBA macro support for .xlsx, .xlsm, CSV and TSV files"
     ],
     [
       "-1",

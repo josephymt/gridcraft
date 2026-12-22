@@ -1,30 +1,68 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- GridCraft Nightly (nightly-v1) icon: the stable artwork with only its background contribution
-       deepened. Foreground, geometry and alpha are unchanged; no badge, letter or crescent, so the
-       channel reads from the app and the Launcher in text.
-       Palette: ink #0b0b0c, paper #efe9dc, stable field #1f9d55
-       (proposed), nightly field #14532d. -->
+  <!-- GridCraft+ Nightly (nightly-v1) icon: the stable GridCraft+ artwork with its field
+       deepened to dark pine (#14532d -> #0d3b20). Foreground geometry and alpha are identical;
+       no channel letter or crescent, so the channel reads from the app and Launcher in text.
+       Clean-room original hand-crafted SVG (MIT OR Apache-2.0). -->
   <defs>
     <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14532d"/>
+      <stop offset="55%" stop-color="#104726"/>
+      <stop offset="100%" stop-color="#0d3b20"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="24%" cy="14%" r="72%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#04190d" stop-opacity="0.40"/>
+    </linearGradient>
+    <linearGradient id="badge-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f4726"/>
+      <stop offset="100%" stop-color="#072714"/>
+    </linearGradient>
   </defs>
   <g clip-path="url(#tile)">
-    <rect width="512" height="512" fill="#14532d"/>
-    <g transform="rotate(-6 256 268)" stroke="#0b0b0c" stroke-linejoin="round" stroke-linecap="round">
-      <!-- page with a folded top-right corner -->
-      <path d="M112 76 H336 L404 144 V440 H112 Z" fill="#efe9dc" stroke-width="14"/>
-      <path d="M336 76 V144 H404" fill="none" stroke-width="12"/>
-      <!-- title lines -->
-      <path d="M146 106 H272 M146 130 H232" stroke-width="12"/>
-      <!-- header row and row-number column, in the app colour -->
-      <path d="M112 164 H404 V204 H164 V440 H112 Z" fill="#14532d" stroke="none"/>
-      <!-- grid -->
-      <path d="M112 164 H404 M112 204 H404 M112 250 H404 M112 296 H404 M112 342 H404 M112 388 H404
-               M164 164 V440 M244 164 V440 M324 164 V440" fill="none" stroke-width="8"/>
-      <!-- the selected cell and its fill handle -->
-      <rect x="244" y="250" width="80" height="46" fill="none" stroke-width="16"/>
-      <rect x="312" y="284" width="24" height="24" fill="#0b0b0c" stroke="#efe9dc" stroke-width="5"/>
-      <!-- double rule under the total -->
-      <path d="M252 410 H316 M252 424 H316" stroke-width="7"/>
+    <!-- deepened nightly field with top-left light and crisp inner border -->
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <rect width="512" height="512" fill="url(#sheen)"/>
+    <rect x="6" y="6" width="500" height="500" rx="106" fill="none" stroke="url(#rim)" stroke-width="6"/>
+
+    <!-- tilted ivory ledger page with soft grounding shadow -->
+    <g transform="rotate(-6 234 244)">
+      <path d="M98 78 H320 L386 144 V434 H98 Z" fill="#041b0e" fill-opacity="0.34"/>
+      <g stroke="#0b0b0c" stroke-linejoin="round" stroke-linecap="round">
+        <!-- page body and folded top-right corner -->
+        <path d="M90 66 H312 L378 132 V422 H90 Z" fill="#f3ede0" stroke-width="14"/>
+        <path d="M312 66 V132 H378 Z" fill="#e2d9c6" stroke-width="11"/>
+        <!-- title lines -->
+        <path d="M122 96 H246 M122 120 H206" stroke-width="12"/>
+        <!-- header row and row-number column in nightly pine -->
+        <path d="M90 150 H378 V190 H142 V422 H90 Z" fill="#14532d" stroke="none"/>
+        <!-- subtle active-cell tint -->
+        <rect x="220" y="236" width="78" height="46" fill="#14532d" fill-opacity="0.18" stroke="none"/>
+        <!-- ledger grid lines -->
+        <path d="M90 150 H378 M90 190 H378 M90 236 H378 M90 282 H378 M90 328 H378 M90 374 H378
+                 M142 150 V422 M220 150 V422 M298 150 V422" fill="none" stroke-width="8"/>
+        <!-- outer frame re-stroked cleanly over header fill -->
+        <path d="M90 66 H312 L378 132 V422 H90 Z" fill="none" stroke-width="14"/>
+        <!-- selected cell and its fill handle -->
+        <rect x="220" y="236" width="78" height="46" fill="none" stroke-width="15"/>
+        <rect x="286" y="270" width="24" height="24" fill="#0b0b0c" stroke="#f3ede0" stroke-width="5"/>
+        <!-- double rule under total -->
+        <path d="M230 392 H288 M230 406 H288" stroke-width="7"/>
+      </g>
     </g>
+
+    <!-- GridCraft+ bottom-right medallion badge -->
+    <circle cx="392" cy="402" r="82" fill="#03160b" fill-opacity="0.40"/>
+    <circle cx="392" cy="392" r="76" fill="url(#badge-bg)" stroke="#f3ede0" stroke-width="12"/>
+    <circle cx="392" cy="392" r="68" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="2.5"/>
+    <path d="M352 392 H432 M392 352 V432" fill="none" stroke="#f5c542" stroke-width="24" stroke-linecap="round"/>
+
+    <!-- subtle outer contour -->
+    <rect x="2" y="2" width="508" height="508" rx="110" fill="none" stroke="#051e10" stroke-opacity="0.28" stroke-width="4"/>
   </g>
 </svg>

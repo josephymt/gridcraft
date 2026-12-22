@@ -1,68 +1,48 @@
 <p align="center">
-  <a href="https://getartcraft.com/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/brand/artcraft-logo-white.svg">
-      <img alt="ArtCraft" src="docs/brand/artcraft-logo.svg" width="200">
-    </picture>
-  </a>
+  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.gridcraft.png" width="128" height="128" alt="GridCraft+ icon">
+</p>
+
+<h1 align="center">GridCraft+</h1>
+
+<p align="center">
+  <b>An open-source, high-performance spreadsheet application in pure Rust — with native Microsoft Excel VBA &amp; <code>.xlsm</code> macro support.</b>
 </p>
 
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/ai.storyteller.gridcraft.png" width="128" height="128" alt="GridCraft icon: a spreadsheet page on a green tile">
-</p>
-
-<h1 align="center">GridCraft</h1>
-
-<p align="center">
-  <b>Spreadsheets and data; an open-source, high-performance modern spreadsheet application, built in pure Rust.</b>
-</p>
-
-<p align="center">
-  A fast, open-source, clean-room take on modern spreadsheet workflows. It runs natively on macOS,
-  Windows, Linux and BSD, and in the browser via WebAssembly.<br>
-  <i>By the ArtCraft team.</i>
+  <b>GridCraft+</b> is an independent fork of <a href="https://github.com/storytold/gridcraft">GridCraft</a>
+  (by the ArtCraft team) adding pure-Rust Excel VBA &amp; <code>.xlsm</code> macro execution, editing, and round-trip support,
+  targeting native <b>Windows</b> and <b>macOS</b> desktop (plus Linux, BSD, headless CLI, and WebAssembly).
 </p>
 
 <p align="center">
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-147a40?style=flat-square&logo=rust&logoColor=white">
-  <img alt="Runs on macOS, Windows, Linux, BSD and the web" src="https://img.shields.io/badge/runs%20on-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20BSD%20%C2%B7%20Web-1f9d55?style=flat-square">
+  <img alt="Pure-Rust VBA and .xlsm support" src="https://img.shields.io/badge/VBA%20%26%20.xlsm-pure%20Rust-1f9d55?style=flat-square">
+  <img alt="Runs on macOS, Windows, Linux, BSD and the web" src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20BSD%20%C2%B7%20Web-1f9d55?style=flat-square">
   <img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-147a40?style=flat-square">
   <img alt="Agent-drivable over MCP" src="https://img.shields.io/badge/agents-MCP-1f9d55?style=flat-square">
-  <br>
-  <a href="https://sonarcloud.io/project/overview?id=storytold_gridcraft"><img alt="Scanned by SonarCloud" src="https://img.shields.io/badge/Scanned_by-SonarCloud-4b9fd5?style=flat-square&logo=sonarqubecloud&logoColor=white"></a>
-  <a href="https://coderabbit.ai"><img alt="Reviewed by CodeRabbit" src="https://img.shields.io/coderabbit/prs/github/storytold/gridcraft?style=flat-square&label=Reviewed%20by%20CodeRabbit&logo=coderabbit"></a>
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/artcraft"><img alt="Join the ArtCraft community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
-</p>
-
-<p align="center">
-  <a href="https://getartcraft.com/apps/gridcraft"><b>GridCraft on getartcraft.com</b></a> ·
-  <a href="https://getartcraft.com/">ArtCraft</a> ·
-  <a href="https://getartcraft.com/apps">All Crafting Apps</a>
+  <a href="docs/vba.md"><b>VBA &amp; .xlsm Guide</b></a> ·
+  <a href="docs/desktop-release.md"><b>Desktop Packaging &amp; Releases</b></a> ·
+  <a href="https://github.com/storytold/gridcraft">Upstream GridCraft</a>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/images/hero-sales.png" alt="GridCraft showing a quarterly sales dashboard: a styled table with banded rows, filter buttons, a totals row, data bars, arrow icons and sparklines, next to a clustered column chart and a pie chart" width="100%">
-  <br><sub><b>Quarterly Sales Dashboard</b>: a table with a totals row, conditional formatting, sparklines and two live charts — built entirely from GridCraft commands (<code>File → New → Sample</code>).</sub>
+  <img src="docs/images/hero-sales.png" alt="GridCraft+ showing a quarterly sales dashboard: a styled table with banded rows, filter buttons, a totals row, data bars, arrow icons and sparklines, next to a clustered column chart and a pie chart" width="100%">
+  <br><sub><b>Quarterly Sales Dashboard</b>: a table with a totals row, conditional formatting, sparklines and two live charts — built entirely from spreadsheet commands (<code>File → New → Sample</code>).</sub>
 </p>
-
-> [!NOTE]
-> **ArtCraft is a community of artists from all walks of life.** Painters, photographers,
-> filmmakers, illustrators, designers, animators, hobbyists, and people who picked up a pencil
-> last week. If you make things, you're one of us. **[Come say hi on Discord](https://discord.gg/artcraft).**
 
 <p align="center">
   <a href="#a-look-around">A look around</a> ·
-  <a href="#why-gridcraft">Why GridCraft</a> ·
+  <a href="#why-gridcraft">Why GridCraft+</a> ·
+  <a href="#vba--xlsm-macro-support">VBA &amp; .xlsm</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#desktop-release--packaging-windows--macos">Desktop releases</a> ·
   <a href="#for-agents-mcp-cli-and-the-control-channel">For agents</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="#roadmap">Roadmap</a> ·
-  <a href="#the-crafting-apps">The Crafting Apps</a> ·
   <a href="#license-and-credits">License and credits</a>
 </p>
 
@@ -83,18 +63,20 @@
 </tr>
 </table>
 
-## Why GridCraft
+## Why GridCraft+
 
 - **Familiar.** Ribbon, formula bar, Name Box, sheet tabs, keyboard shortcuts, fill handle,
   point-mode formula entry with coloured references, Format Cells, Paste Special,
   conditional formatting, tables, charts and more. Everything is right where you expect it.
-- **Compatible.** XLSX is the native format: styles, themes, formulas (including dynamic arrays),
-  tables, conditional formats, validation, comments, hyperlinks, charts, pictures, sparklines,
-  pivot tables and print settings round-trip. CSV and TSV too.
+- **Compatible.** XLSX and macro-enabled `.xlsm` are first-class formats: styles, themes, formulas
+  (including dynamic arrays), tables, conditional formats, validation, comments, hyperlinks, charts,
+  pictures, sparklines, pivot tables, print settings, and VBA projects round-trip. CSV and TSV too.
   Legacy 97-2003 `.xls` workbooks open with their values, formulas and number formats (formatting and objects not yet).
   [XLSB worksheet data can be imported](docs/xlsb-import.md), using saved values instead of formulas.
   [ODS worksheet data can be imported](docs/ods-import.md), using saved values instead of formulas.
   [Static pictures can live inside cells](docs/cell-pictures.md), fitting their size and moving with the data.
+- **Pure-Rust VBA.** Native `.xlsm` macro execution, worksheet UDFs, Excel Object Model automation,
+  and a built-in VBA Project Editor with zero Windows COM runtime dependency.
 - **Capable.** A dependency-graph calculation engine with dynamic arrays and spilling,
   500+ worksheet functions plus LET, LAMBDA, MAP, REDUCE, SCAN, BYROW, BYCOL and MAKEARRAY,
   structured table references, a comprehensive number-format language, sort and AutoFilter,
@@ -103,8 +85,42 @@
   and a virtualised grid that only lays out what's on screen.
 - **Agent-native.** Every ribbon button, menu item, dialog, keystroke and mouse gesture is a
   command that agents can run over a JSON control channel, an **MCP server**, or the CLI.
-- **Everywhere.** One Rust codebase for desktop and the web. No subscription, no licence server,
-  no telemetry.
+- **Everywhere.** One Rust codebase for Windows, macOS, Linux, BSD, CLI and the web. No subscription,
+  no licence server, no telemetry.
+
+## VBA & .xlsm Macro Support
+
+GridCraft+ adds a clean-room, pure-Rust Microsoft Excel VBA engine (`crates/vba`) wired into the
+calculation engine, workbook session, desktop UI, and CLI. See **[`docs/vba.md`](docs/vba.md)** for
+the full user & developer guide.
+
+**What works today:**
+
+- **MS-OVBA extraction & lossless round-trip:** reads `xl/vbaProject.bin` from `.xlsm`/`.xltm`
+  workbooks, preserves raw bytes verbatim when unmodified, and regenerates valid MS-OVBA CFB
+  containers when modules are edited.
+- **Multi-codepage decoding:** decodes `PROJECTCODEPAGE` streams across Windows-1250..1258,
+  Shift-JIS (`932`), GBK (`936`), EUC-KR (`949`), Big5 (`950`), and UTF-8 (`65001`).
+- **Trust-gated UDFs in the dependency graph:** `Public Function` procedures in standard modules
+  recalculate incrementally once the workbook is explicitly trusted (`MacroTrust::Trusted`).
+- **Strict `VbaPolicy` sandboxing:** blocks `Shell`, filesystem I/O (`Open`, `Kill`, `FileCopy`,
+  `MkDir`, `RmDir`, `ChDir`, `ChDrive`, `SetAttr`), `GetObject`, and unsafe `CreateObject`/`New`
+  instantiations, enforced alongside uncatchable instruction (`100,000` default) and call-depth
+  (`128`) budgets.
+- **Excel Object Model & events:** `Application`, `Workbook`, `Worksheet`, `Range` / `Cells`,
+  `FormulaR1C1`, `Application.WorksheetFunction` (backed by 500+ worksheet functions), `Interior`,
+  `Font`, `Offset`/`Resize`/`End`/`CurrentRegion`, `Copy`/`Find`/`Sort`/`Clear*`, plus
+  `Workbook_Open` and `Worksheet_Change` event hooks.
+- **Pure-Rust built-in objects:** `Collection`, `Scripting.Dictionary`, and `VBScript.RegExp`.
+- **Desktop workflows:** Excel-style **Enable Macros** Trust Bar, **`Alt+F8`** macro runner,
+  **VBA Project Editor** with an **Immediate / `Debug.Print` output pane**, `MsgBox`/`InputBox`
+  modals, and live **UserForm Preview**.
+- **Headless CLI:** inspect and run `.xlsm` macros from the terminal:
+
+```sh
+gridcraft-cli vba report.xlsm --dump
+gridcraft-cli run --in report.xlsm --cmd 'vba.trust={"trusted":true}' --cmd 'vba.run={"name":"Macro1"}' --print used
+```
 
 ## Quick start
 
@@ -169,6 +185,42 @@ The `nightly-v1` channel keeps all of that in its own profile instead, which the
 (`--launch-profile nightly-v1 --profile-root <dir>`); a nightly build refuses to start without one,
 so a Nightly run never touches the stable app's settings, prefs or logs.
 
+## Desktop Release & Packaging (Windows & macOS)
+
+GridCraft+ targets native desktop installers for **Windows (x64/arm64 MSI + portable ZIP)** and
+**macOS (Apple Silicon / Intel / Universal DMG + CLI ZIP)**. See
+**[`docs/desktop-release.md`](docs/desktop-release.md)** for the full launch checklist, prerequisites,
+and optional code-signing / notarization setup.
+
+### Local desktop packaging
+
+```powershell
+# Windows (requires MSVC toolchain, Windows SDK, and WiX v5: dotnet tool install --global wix --version 5.0.2)
+pwsh packaging/windows/package.ps1 -Arch x64
+```
+
+```sh
+# macOS (universal requires: rustup target add aarch64-apple-darwin x86_64-apple-darwin)
+packaging/macos/package.sh --arch universal   # or --arch aarch64 | --arch x86_64
+```
+
+Both scripts write packaged installers and archives to `dist/release/` and work cleanly without
+signing certificates (unsigned on Windows, ad-hoc signed on macOS) for local testing.
+
+### Automated GitHub Actions releases
+
+[`.github/workflows/gridcraft-plus-release.yml`](.github/workflows/gridcraft-plus-release.yml) builds
+Windows (`x64` MSI + portable ZIP) and macOS (`universal` Apple Silicon + Intel DMG + CLI ZIP):
+
+- **Manual test build:** run **Actions → GridCraft+ Desktop Release → Run workflow** (or
+  `gh workflow run gridcraft-plus-release.yml`) with an optional `version` override.
+- **Draft GitHub Release with `SHA256SUMS.txt`:** push any `v*` tag:
+
+```sh
+git tag v0.20.0-plus.1
+git push origin v0.20.0-plus.1
+```
+
 ## For agents: MCP, CLI and the control channel
 
 ```sh
@@ -177,47 +229,50 @@ gridcraft-cli mcp --headless                                   # MCP server with
 gridcraft-cli eval '=XLOOKUP("b",{"a","b"},{1,2})'             # → 2
 gridcraft-cli run --sample budget --cmd 'home.bold={"range":"B4:F4"}' --out budget.xlsx
 gridcraft-cli cat budget.xlsx --range B4:F15                   # aligned text table
+gridcraft-cli vba report.xlsm --dump                           # inspect VBA modules in an .xlsm workbook
 gridcraft-cli commands --search chart                          # every command and its params
 ```
 
 The MCP server offers tools such as `read_range`, `write_range`, `set_cell`, `evaluate_formula`,
 `format_range`, `insert_chart`, `create_table`, `sort_range`, `filter` and `execute_command`
-(which reaches every one of GridCraft's commands). The desktop app's control channel adds real
-pointer and keyboard input, dialogs and screenshots. See [`docs/mcp.md`](docs/mcp.md),
-[`docs/cli.md`](docs/cli.md) and [`docs/control-protocol.md`](docs/control-protocol.md).
+(which reaches every one of GridCraft+'s commands, including `vba.list`, `vba.trust`, `vba.run`,
+and `vba.setModule`). The desktop app's control channel adds real pointer and keyboard input,
+dialogs and screenshots. See [`docs/mcp.md`](docs/mcp.md), [`docs/cli.md`](docs/cli.md),
+[`docs/vba.md`](docs/vba.md), and [`docs/control-protocol.md`](docs/control-protocol.md).
 
 ## Architecture
 
-GridCraft is an engine-first Cargo workspace with enforced layering (`cargo xtask layers`). The
+GridCraft+ is an engine-first Cargo workspace with enforced layering (`cargo xtask layers`). The
 egui frontend is a separate crate, so the UI can be swapped without touching the engine.
 
 | Layer | Crates |
 |---|---|
-| L0 | `core` (addresses, values, errors, dates, input parsing) · `numfmt` (number format codes) |
+| L0 | `core` (addresses, values, errors, dates, input parsing) · `numfmt` (number format codes) · `vba` (MS-OVBA parser/writer, VBA parser, VM, stdlib, built-in objects, UserForm parser) |
 | L1 | `formula` (lexer, parser, printer, reference adjustment) · `functions` (worksheet function library) |
-| L2 | `model` (workbook, sheets, copy-on-write cells, styles, tables, charts…) · `calc` (dependency graph, evaluator, dynamic arrays) · `xlsx` (XLSX, CSV, plus XLSB and ODS data import) |
+| L2 | `model` (workbook, sheets, copy-on-write cells, styles, tables, charts…) · `calc` (dependency graph, evaluator, dynamic arrays) · `xlsx` (XLSX, XLSM, CSV, plus XLSB and ODS data import) |
 | L3 | `chart` (toolkit-free chart layout and rendering) |
-| L5 | `engine` (session, commands, history, clipboard, fill, sort, filter, file I/O) |
-| L6 | `ui-egui` (spreadsheet UI, control channel) · `mcp` (MCP server) |
+| L5 | `engine` (session, commands, VBA host bridge, history, clipboard, fill, sort, filter, file I/O) |
+| L6 | `ui-egui` (spreadsheet UI, VBA Project Editor & Trust Bar, control channel) · `mcp` (MCP server) |
 | L7 | `apps/gridcraft`, `apps/gridcraft-cli`, `apps/gridcraft-web` |
 
+- **VBA & `.xlsm` subsystem:** [`docs/vba.md`](docs/vba.md)
+- **Windows & macOS desktop releases:** [`docs/desktop-release.md`](docs/desktop-release.md)
 - **Contributor and agent rules** (clean-room, asset policy, never-crash, quality gates): [`AGENTS.md`](AGENTS.md)
 - **Bundled assets:** each one is listed with its licence in [`ATTRIBUTION.md`](ATTRIBUTION.md)
-- **Releases:** signed macOS, Windows, Linux, BSD and web builds; see [`docs/releasing.md`](docs/releasing.md)
+- **Upstream multi-platform release docs:** [`docs/releasing.md`](docs/releasing.md)
 
 ## Roadmap
 
-GridCraft is in **alpha**: the core workflow works end to end, but depth, fidelity and file
-compatibility are still rough. It covers 89% of standard ribbon commands in our catalog
-([`docs/parity-checklist.md`](docs/parity-checklist.md)) and 514 standard worksheet functions
-([`docs/function-parity.md`](docs/function-parity.md)); this is a parity inventory, not a count of working implementations. Weighted by what spreadsheet users rely on, we
-estimate it is about 50% ready for real work. Next up: XLSX fidelity on real-world files, very large
-workbooks and multi-threaded recalc, chart depth, text in every script, and `.xls` import. Stage,
-numbers and estimates are in [ROADMAP.md](ROADMAP.md); the ranked work list is [`docs/gaps.md`](docs/gaps.md).
+GridCraft+ builds on upstream GridCraft (in **alpha**): the core spreadsheet and pure-Rust VBA
+workflows run end to end, while depth, fidelity and file compatibility continue to mature. Upstream
+catalogs 89% of standard ribbon commands ([`docs/parity-checklist.md`](docs/parity-checklist.md))
+and 514 standard worksheet functions ([`docs/function-parity.md`](docs/function-parity.md)); this is
+a parity inventory, not a count of working implementations. Stage, numbers and estimates are in
+[ROADMAP.md](ROADMAP.md); the ranked work list is [`docs/gaps.md`](docs/gaps.md).
 
 ## Downloads
 
-**Download GridCraft** from GitHub: the [latest release](https://github.com/storytold/gridcraft/releases/latest) has every build listed below, and [all releases](https://github.com/storytold/gridcraft/releases) has earlier versions and their notes. `<ver>` in the file names is the version number, and `SHA256SUMS.txt` lists a checksum for every file.
+**Download GridCraft+** desktop builds from GitHub: the [latest release](https://github.com/josephymt/gridcraft/releases/latest) and [all releases](https://github.com/josephymt/gridcraft/releases) publish Windows and macOS installers alongside `SHA256SUMS.txt`. Upstream GridCraft releases (without GridCraft+'s VBA additions) are published at [storytold/gridcraft](https://github.com/storytold/gridcraft/releases). `<ver>` in the file names is the version number.
 
 ### Windows
 
@@ -316,82 +371,25 @@ Current prebuilt FreeBSD downloads require FreeBSD 15.1 or later; they are not c
 |---|---|---|
 | Static site | `gridcraft-web-<ver>.zip` | Runs in a modern browser; host it on any static server |
 
-## The Crafting Apps
-
-GridCraft is one of the **Crafting Apps**: free, open-source creative tools from the
-[ArtCraft](https://getartcraft.com/) team, each written from scratch in Rust and each able to
-stand on its own.
-
-| | App | What it's for | Code | Learn more |
-|:-:|---|---|---|---|
-| <img src="https://raw.githubusercontent.com/storytold/photocraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.photocraft.png" alt="" width="32" height="32"> | **PhotoCraft** | Image editing: layers, masks, type and real PSD files | [GitHub](https://github.com/storytold/photocraft) | [Website](https://getartcraft.com/apps/photocraft) |
-| <img src="https://raw.githubusercontent.com/storytold/vectorcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.vectorcraft.png" alt="" width="32" height="32"> | **VectorCraft** | Vector illustration | [GitHub](https://github.com/storytold/vectorcraft) | [Website](https://getartcraft.com/apps/vectorcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/filmcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.filmcraft.png" alt="" width="32" height="32"> | **FilmCraft** | Video editing, color and sound | [GitHub](https://github.com/storytold/filmcraft) | [Website](https://getartcraft.com/apps/filmcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/lightcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.lightcraft.png" alt="" width="32" height="32"> | **LightCraft** | Photo library and raw development | [GitHub](https://github.com/storytold/lightcraft) | [Website](https://getartcraft.com/apps/lightcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/pdfcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.pdfcraft.png" alt="" width="32" height="32"> | **PdfCraft** | Reading, organizing and protecting PDFs | [GitHub](https://github.com/storytold/pdfcraft) | [Website](https://getartcraft.com/apps/pdfcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/effectcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.effectcraft.png" alt="" width="32" height="32"> | **EffectCraft** | Motion graphics and visual effects | [GitHub](https://github.com/storytold/effectcraft) | [Website](https://getartcraft.com/apps/effectcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/designcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.designcraft.png" alt="" width="32" height="32"> | **DesignCraft** | Page layout and publishing | [GitHub](https://github.com/storytold/designcraft) | [Website](https://getartcraft.com/apps/designcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/figcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.figcraft.png" alt="" width="32" height="32"> | **FigCraft** | Interface design and prototyping | [GitHub](https://github.com/storytold/figcraft) | [Website](https://getartcraft.com/apps/figcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/wordcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.wordcraft.png" alt="" width="32" height="32"> | **WordCraft** | Word processing and documents | [GitHub](https://github.com/storytold/wordcraft) | [Website](https://getartcraft.com/apps/wordcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/soundcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.soundcraft.png" alt="" width="32" height="32"> | **SoundCraft** | Audio recording and editing | [GitHub](https://github.com/storytold/soundcraft) | [Website](https://getartcraft.com/apps/soundcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/deckcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.deckcraft.png" alt="" width="32" height="32"> | **DeckCraft** | Presentations and slide decks | [GitHub](https://github.com/storytold/deckcraft) | [Website](https://getartcraft.com/apps/deckcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/cadcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.cadcraft.png" alt="" width="32" height="32"> | **CADCraft** | Computer-aided design | [GitHub](https://github.com/storytold/cadcraft) | [Website](https://getartcraft.com/apps/cadcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/gridcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.gridcraft.png" alt="" width="32" height="32"> | **GridCraft** | Spreadsheets and data | [GitHub](https://github.com/storytold/gridcraft) | [Website](https://getartcraft.com/apps/gridcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/texturecraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.texturecraft.png" alt="" width="32" height="32"> | **TextureCraft** | 3D texture painting | [GitHub](https://github.com/storytold/texturecraft) | [Website](https://getartcraft.com/apps/texturecraft) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-anything/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.craft-anything.png" alt="" width="32" height="32"> | **Craft Anything** | See how any software works, then build your own | [GitHub](https://github.com/storytold/craft-anything) | [Website](https://getartcraft.com/apps/craft-anything) |
-| <img src="https://raw.githubusercontent.com/tangency-labs/solidcraft/main/assets/icons/app/linux/exports/hicolor/64x64/apps/io.tangencylabs.solidcraft.png" alt="" width="32" height="32"> | **SolidCraft** | Parametric 3D CAD by Tangency Labs (community app) | [GitHub](https://github.com/tangency-labs/solidcraft) | |
-| <img src="https://raw.githubusercontent.com/storytold/anicraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.anicraft.png" alt="" width="32" height="32"> | **AniCraft** | 2D vector animation | [GitHub: AniCraft](https://github.com/storytold/anicraft) | [Website](https://getartcraft.com/apps/anicraft) |
-|  | **ArtCraft** | AI-assisted image and video creation | [GitHub: ArtCraft](https://github.com/storytold/artcraft) | [Website](https://getartcraft.com/) |
-| <img src="https://raw.githubusercontent.com/storytold/craft-launcher/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.artcraft-launcher.png" alt="" width="32" height="32"> | **ArtCraft Launcher** | Discover and install Craft apps | [GitHub: ArtCraft Launcher](https://github.com/storytold/craft-launcher) | [Releases](https://github.com/storytold/craft-launcher/releases) |
-| <img src="https://raw.githubusercontent.com/storytold/fontcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.fontcraft.png" alt="" width="32" height="32"> | **FontCraft** | Browse, compare and manage fonts | [GitHub: FontCraft](https://github.com/storytold/fontcraft) |  |
-| <img src="https://raw.githubusercontent.com/storytold/loopcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.loopcraft.png" alt="" width="32" height="32"> | **LoopCraft** | Beats, patterns and songs | [GitHub: LoopCraft](https://github.com/storytold/loopcraft) |  |
-| <img src="https://raw.githubusercontent.com/storytold/materialcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.materialcraft.png" alt="" width="32" height="32"> | **MaterialCraft** | Procedural materials | [GitHub: MaterialCraft](https://github.com/storytold/materialcraft) | [Website](https://getartcraft.com/apps/materialcraft) |
-| <img src="https://raw.githubusercontent.com/storytold/stencilcraft/main/assets/app-icon/hicolor/64x64/apps/ai.storyteller.stencilcraft.png" alt="" width="32" height="32"> | **StencilCraft** | Stencil design and cutting preparation | [GitHub: StencilCraft](https://github.com/storytold/stencilcraft) |  |
-
-And [**ArtCraft**](https://getartcraft.com/) itself, our AI image and video studio for artists who want real control.
-
-<br>
-
-<p align="center">
-  <a href="https://discord.gg/artcraft"><img alt="Join the ArtCraft community on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
-</p>
-
-<h3 align="center">Come make things with us</h3>
-
-<p align="center">
-  Our Discord is where artists of every kind hang out: people who paint, shoot, draw, cut film,
-  set type, and people still figuring out what they like to make. Share what you're working on,
-  ask for help, tell us what's broken, or tell us what you wish these tools could do.
-  Whatever your medium and however long you've been at it, you're welcome here.
-</p>
-
-<p align="center">
-  <a href="https://discord.gg/artcraft"><b>discord.gg/artcraft</b></a> ·
-  <a href="https://getartcraft.com/">getartcraft.com</a> ·
-  <a href="https://getartcraft.com/apps">The Crafting Apps</a> ·
-  <a href="https://getartcraft.com/apps/gridcraft">GridCraft</a>
-</p>
-
 ## License and credits
 
-GridCraft is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
-Copyright (c) 2026 ArtCraft Team and the GridCraft contributors. Required notices are in [NOTICE](NOTICE).
+GridCraft+ is an independent fork based on **[GridCraft](https://github.com/storytold/gridcraft)**
+by the [ArtCraft](https://getartcraft.com/) team and community, and is not affiliated with or
+endorsed by ArtCraft.
+
+Both upstream GridCraft and GridCraft+ are dual-licensed under [MIT](LICENSE-MIT) or
+[Apache-2.0](LICENSE-APACHE), at your option.
+Copyright (c) 2026 ArtCraft Team and the GridCraft contributors, with GridCraft+ additions by its
+contributors. Required notices are in [NOTICE](NOTICE).
 
 Bundled fonts, icons, images and other assets keep their own open licenses; each one is listed
 with its author, source and license in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 All UI icons are drawn in code and are original; the sample workbooks and every screenshot in
-this README were made with GridCraft itself. GridCraft bundles no fonts: it uses the fonts
+this README were made with GridCraft itself. GridCraft+ bundles no fonts: it uses the fonts
 installed on your system.
 
 The ArtCraft name, wordmark and logos in [`docs/brand/`](docs/brand/) are trademarks of the
-ArtCraft Team and are not covered by this license. They may be used only unmodified, and only as
-part of this repository and GridCraft, under [`docs/brand/LICENSE-brand.txt`](docs/brand/LICENSE-brand.txt).
-Forks and modified versions must remove them.
+ArtCraft Team and are not covered by the MIT or Apache-2.0 license (see
+[`docs/brand/LICENSE-brand.txt`](docs/brand/LICENSE-brand.txt)).
 
-<br>
-
-<p align="center">
-  <a href="https://getartcraft.com/"><img alt="ArtCraft" src="docs/brand/artcraft-mark.svg" width="28"></a><br>
-  <sub>Made by the <a href="https://getartcraft.com/">ArtCraft</a> team and community.</sub>
-</p>

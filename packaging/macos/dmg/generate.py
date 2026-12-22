@@ -10,15 +10,17 @@ from the machine that made them: no local paths, user or disk names, dates or vo
     python3 packaging/macos/dmg/generate.py
 """
 
+import argparse
+import base64
 import datetime
 import os
+from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
-from ds_store import DSStore
-from mac_alias import Alias, TargetInfo, VolumeInfo
 from PIL import Image, ImageCms
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,26 +30,80 @@ VOLUME = "GridCraft"
 WIDTH, HEIGHT = 660, 400  # window content, pt; the background's 1x size
 TITLE_BAR = 32
 ICON_SIZE = 128
-PALETTE = 16  # colours in background.tiff
+PALETTE = 64  # colours in background.tiff (smooth emerald gradient, stays well under 100 KB)
 ICONS = {"GridCraft.app": (326, 205), "Applications": (574, 205)}
 # A fixed date for the alias and the colour profile. Finder never matches it against the image
 # (each build is a new volume): it finds the background by volume name and path.
 FIXED_DATE = datetime.datetime(2026, 10, 8, tzinfo=datetime.timezone.utc)
+CHROME_NAMES = ("chrome-headless-shell", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable")
 
 
-def render(svg, width, out):
-    # The SVG's text is already outlined and no fonts are loaded, so every machine draws the
-    # same pixels.
-    subprocess.run(
-        ["resvg", "--skip-system-fonts", "-w", str(width), svg, out],
-        check=True,
-    )
+def pick_renderer(kind):
+    if kind in ("auto", "resvg"):
+        found = shutil.which("resvg")
+        if found:
+            return ("resvg", found)
+        if kind == "resvg":
+            sys.exit("error: resvg not found (brew install resvg / cargo install resvg --locked)")
+    for name in CHROME_NAMES:
+        found = shutil.which(name)
+        if found:
+            return ("chrome", found)
+    sys.exit("error: neither resvg nor headless Chrome found on PATH")
+
+
+def inline_svg_images(svg_text, base_dir):
+    def repl(match):
+        href = match.group(1)
+        if href.startswith("data:"):
+            return match.group(0)
+        target = (Path(base_dir) / href).resolve()
+        b64 = base64.b64encode(target.read_bytes()).decode("ascii")
+        return f'href="data:image/svg+xml;base64,{b64}"'
+
+    return re.sub(r'href="([^"]+\.svg)"', repl, svg_text)
+
+
+def render(svg, width, out, renderer):
+    kind, program = renderer
+    height = round(width * HEIGHT / WIDTH)
+    if kind == "resvg":
+        # The SVG's text is already outlined and no fonts are loaded, so every machine draws the
+        # same pixels.
+        subprocess.run(
+            [program, "--skip-system-fonts", "-w", str(width), svg, out],
+            check=True,
+        )
+    else:
+        svg_path = Path(svg)
+        svg_text = inline_svg_images(svg_path.read_text(), svg_path.parent)
+        svg_text = svg_text.replace(
+            f'width="{WIDTH}" height="{HEIGHT}"',
+            f'width="{width}" height="{height}"',
+            1,
+        )
+        page = (
+            '<!doctype html><html><head><meta charset="utf-8"><style>'
+            "html,body{margin:0;padding:0;overflow:hidden}svg{display:block}"
+            f"</style></head><body>{svg_text}</body></html>"
+        )
+        with tempfile.TemporaryDirectory() as work:
+            doc = Path(work) / "bg.html"
+            doc.write_text(page)
+            subprocess.run(
+                [
+                    program, "--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+                    "--no-sandbox", "--force-device-scale-factor=1",
+                    f"--window-size={width},{height}", f"--screenshot={out}", doc.as_uri(),
+                ],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
     with Image.open(out) as im:
         return im.convert("RGB")
 
 
 def quantize(im):
-    # No dithering: dither noise compresses badly and the artwork has flat fills.
+    # No dithering: dither noise compresses badly and the artwork has smooth vector fills.
     return im.quantize(PALETTE, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
 
 
@@ -61,15 +117,14 @@ def srgb_profile():
     return bytes(icc)
 
 
-def write_tiff(svg, out):
+def write_tiff(svg, out, renderer):
     """1x (72 dpi) and 2x (144 dpi) in one TIFF, as `tiffutil -cathidpicheck` writes them."""
     with tempfile.TemporaryDirectory() as tmp:
         one, two = (
-            quantize(render(svg, WIDTH * s, os.path.join(tmp, f"{s}x.png"))) for s in (1, 2)
+            quantize(render(svg, WIDTH * s, os.path.join(tmp, f"{s}x.png"), renderer)) for s in (1, 2)
         )
     two.encoderinfo = {"dpi": (144, 144)}  # the rest as the first page
-    # Opaque 16-colour palette, Deflate: the artwork is three inks plus antialiasing, and a palette
-    # keeps the file under ~100 KB (repository assets must stay small). As PhotoCraft's.
+    # Opaque palette, Deflate: keeps the file under ~100 KB (repository assets must stay small).
     one.save(
         out,
         "TIFF",
@@ -99,6 +154,7 @@ def write_tiff(svg, out):
 
 
 def background_alias():
+    from mac_alias import Alias, TargetInfo, VolumeInfo
     # What Finder stores for /.background/background.tiff on the volume, minus anything about the
     # machine (dmgbuild writes the same kind of alias from a mounted image). Disk type 5 (ejectable),
     # the volume flags and the folder/file ids (25, 26) are what Finder wrote on a test image; the ids
@@ -114,6 +170,7 @@ def background_alias():
 
 
 def write_ds_store(out):
+    from ds_store import DSStore
     if os.path.exists(out):
         os.remove(out)
     with DSStore.open(out, "w+") as d:
@@ -148,10 +205,14 @@ def write_ds_store(out):
 
 
 def main():
-    if not shutil.which("resvg"):
-        sys.exit("error: resvg not found (brew install resvg / cargo install resvg --locked)")
-    write_tiff(os.path.join(HERE, "background.svg"), os.path.join(HERE, "background.tiff"))
-    write_ds_store(os.path.join(HERE, "dmg-layout.DS_Store"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--renderer", choices=("auto", "resvg", "chrome"), default="auto")
+    parser.add_argument("--tiff-only", action="store_true", help="only regenerate background.tiff (leave dmg-layout.DS_Store untouched)")
+    args = parser.parse_args()
+    renderer = pick_renderer(args.renderer)
+    write_tiff(os.path.join(HERE, "background.svg"), os.path.join(HERE, "background.tiff"), renderer)
+    if not args.tiff_only:
+        write_ds_store(os.path.join(HERE, "dmg-layout.DS_Store"))
 
 
 if __name__ == "__main__":
