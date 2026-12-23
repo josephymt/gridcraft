@@ -484,7 +484,7 @@ fn send(a: &SendArgs, io: &mut Io) -> Result<(), CliError> {
 }
 
 fn vba(a: &VbaArgs, io: &mut Io) -> Result<(), CliError> {
-    let s = open(io, &a.file)?;
+    let s = open(io, &a.file, None)?;
     let d = s.doc().map_err(CliError::engine)?;
     let Some(vba) = d.wb.vba_project.as_ref() else {
         if a.json {
