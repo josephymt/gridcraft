@@ -89,7 +89,7 @@ jobs:
 
   macos:
     name: macOS (universal)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -151,7 +151,7 @@ jobs:
   release:
     name: Draft GitHub Release
     needs: [windows, macos]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.windows.result == 'success' || needs.macos.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -176,7 +176,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
+          if [[ "$WINDOWS_RESULT" != "success" || "$MACOS_RESULT" != "success" ]]; then
+            echo "::warning::Draft release is partial (windows=$WINDOWS_RESULT, macos=$MACOS_RESULT); attach missing platform artifacts later."
+          fi
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
           else
