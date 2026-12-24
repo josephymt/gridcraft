@@ -111,35 +111,58 @@ GRIDCRAFT_VERSION=0.20.0-plus.1 packaging/macos/package.sh --arch universal
 
 ## Automated Releases via GitHub Actions
 
-The fork ships a self-contained desktop release workflow at [`.github/workflows/gridcraft-plus-release.yml`](../.github/workflows/gridcraft-plus-release.yml).
+The fork ships a self-contained desktop release workflow at [`.github/workflows/gridcraft-plus-release.yml`](../.github/workflows/gridcraft-plus-release.yml). Windows and macOS release uploads are **decoupled** (`release-windows` and `release-macos`), embed pinned [`storytold/craft-fonts`](https://github.com/storytold/craft-fonts) (`37827adc41fd165f9a9234ac40f94dbad353aa69`) for complete CJK/Arabic/symbol coverage, and merge per-platform checksums into `SHA256SUMS.txt` without overwriting existing platform hashes.
 
-### Option A: Manual Test Build (`workflow_dispatch`)
+### Option A: Manual Build / Independent Platform Release (`workflow_dispatch`)
 
-Use this to verify Windows and macOS packaging on any branch without creating a GitHub Release:
+Use this to build or release Windows and macOS independently:
 
 1. In GitHub, open **Actions → GridCraft+ Desktop Release → Run workflow**.
-2. Optionally enter a `version` override (for example `0.20.0-plus.1`; leave empty to use `Cargo.toml`).
-3. Download the `windows-x64` and `macos-universal` artifacts from the completed workflow run.
-
-Or trigger from the terminal with the GitHub CLI:
+2. Choose inputs:
+   - `platforms`: `all`, `windows-only`, or `macos-only`
+   - `windows_arch`: `x64` or `x64-and-arm64` (`arm64` builds natively on `windows-11-arm`)
+   - `macos_arch`: `aarch64` (default — fastest single runner, half the disk), `x86_64`, or `universal` (splits compile across two parallel jobs and packages with `--skip-build` to avoid hosted-runner disk exhaustion)
+   - `macos_runner`: `macos-26` (default), `macos-15`, `macos-15-intel`, `macos-26-intel`, `macos-15-xlarge`, or `macos-26-xlarge`
+   - `release_tag`: target tag (e.g. `v0.20.0-plus.1`; empty uploads workflow artifacts only)
+   - `version`: optional version override (empty derives from `release_tag` or `Cargo.toml`)
+   - `publish`: `true` to publish the release instead of leaving it as a draft
+3. Or trigger from the terminal with the GitHub CLI:
 
 ```sh
-gh workflow run gridcraft-plus-release.yml -f version=0.20.0-plus.1
+# Windows-only published release
+gh workflow run gridcraft-plus-release.yml \
+  -f platforms=windows-only \
+  -f windows_arch=x64 \
+  -f release_tag=v0.20.0-plus.1 \
+  -f version=0.20.0-plus.1 \
+  -f publish=true
+
+# Independent macOS Apple Silicon build attached to the same release
+gh workflow run gridcraft-plus-release.yml \
+  -f platforms=macos-only \
+  -f macos_arch=aarch64 \
+  -f macos_runner=macos-26 \
+  -f release_tag=v0.20.0-plus.1 \
+  -f version=0.20.0-plus.1
 ```
 
 ### Option B: Tagged Draft Release (`v*`)
 
-Pushing any tag matching `v*` builds Windows (`x64`) and macOS (`universal`), generates `SHA256SUMS.txt`, and creates a **draft** GitHub Release (`draft: true`):
+Pushing any tag matching `v*` builds Windows (`x64`) and macOS (`aarch64` by default) in parallel, uploads each platform to the `v*` draft release as soon as it finishes, and maintains `SHA256SUMS.txt`, `SHA256SUMS-windows.txt`, and `SHA256SUMS-macos.txt`:
 
 ```sh
 git tag v0.20.0-plus.1
 git push origin v0.20.0-plus.1
 ```
 
-Once the workflow succeeds:
+Once ready:
 1. Open the repository's **Releases** page and locate the draft release (`GridCraft+ v0.20.0-plus.1`).
-2. Verify all attached assets (`.msi`, `-portable.zip`, `.dmg`, `gridcraft-cli-*.zip`, `SHA256SUMS.txt`).
+2. Verify attached assets (`.msi`, `-portable.zip`, `.dmg`, `gridcraft-cli-*.zip`, `SHA256SUMS.txt`).
 3. Review/edit the generated release notes and click **Publish release** when ready.
+
+> **Fork & macOS runner notes:**
+> - **Fork Actions disabled (`HTTP 422`):** GitHub can pause Actions on public forks (especially when inherited upstream scheduled workflows run automatically). Open the fork's **Actions** tab in the browser to re-enable workflows, and consider disabling inherited upstream cron workflows (`Release`, `FreeBSD`, `GridCraft unsigned nightly`) in the Actions tab.
+> - **macOS arm64 queue capacity:** Hosted `macos-15` / `macos-26` runners experience intermittent 15-minute acquisition cancellations during GitHub capacity peaks. Try alternating between `macos-26` and `macos-15`, running during off-peak hours, using `macos_runner=macos-15-xlarge` (paid plans), or building locally with `packaging/macos/package.sh`.
 
 ---
 

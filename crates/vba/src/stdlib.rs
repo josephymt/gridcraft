@@ -368,7 +368,13 @@ fn fn_sgn(args: &[Option<Variant>]) -> Result<Variant, VbaError> {
         return Ok(Variant::Null);
     }
     let x = v.to_f64()?;
-    let s = if x > 0.0 { 1 } else if x < 0.0 { -1 } else { 0 };
+    let s = if x > 0.0 {
+        1
+    } else if x < 0.0 {
+        -1
+    } else {
+        0
+    };
     Ok(Variant::Int(s))
 }
 
@@ -429,9 +435,7 @@ fn call_misc(lower: &str, args: &[Option<Variant>]) -> Result<Option<Variant>, V
             let items: Vec<Variant> = args.iter().map(|a| a.clone().unwrap_or(Variant::Empty)).collect();
             Variant::Array(VbaArray::new_1d(0, items)?)
         }
-        "isempty" | "isnull" | "isnumeric" | "isdate" | "ismissing" | "isarray" | "iserror" | "isobject" => {
-            fn_is_predicate(lower, args)?
-        }
+        "isempty" | "isnull" | "isnumeric" | "isdate" | "ismissing" | "isarray" | "iserror" | "isobject" => fn_is_predicate(lower, args)?,
         "vartype" => fn_var_type(args)?,
         "typename" => fn_type_name(args)?,
         "rgb" => fn_rgb(args)?,
@@ -724,10 +728,8 @@ fn fn_instr(args: &[Option<Variant>]) -> Result<Variant, VbaError> {
     }
     let n_chars: Vec<char> = n.chars().collect();
     let ci = compare == 1;
-    let found = h_chars[start_idx..]
-        .windows(n_chars.len())
-        .position(|w| chars_match(w, &n_chars, ci))
-        .map_or(0, |offset| (start_idx + offset + 1) as i64);
+    let found =
+        h_chars[start_idx..].windows(n_chars.len()).position(|w| chars_match(w, &n_chars, ci)).map_or(0, |offset| (start_idx + offset + 1) as i64);
     Ok(Variant::Int(found))
 }
 
@@ -758,10 +760,7 @@ fn fn_instrrev(args: &[Option<Variant>]) -> Result<Variant, VbaError> {
         return Ok(Variant::Int(0));
     }
     let ci = compare == 1;
-    let found = h_chars[..end_limit]
-        .windows(n_chars.len())
-        .rposition(|w| chars_match(w, &n_chars, ci))
-        .map_or(0, |pos| (pos + 1) as i64);
+    let found = h_chars[..end_limit].windows(n_chars.len()).rposition(|w| chars_match(w, &n_chars, ci)).map_or(0, |pos| (pos + 1) as i64);
     Ok(Variant::Int(found))
 }
 
@@ -924,9 +923,7 @@ fn fn_date_serial(args: &[Option<Variant>]) -> Result<Variant, VbaError> {
         jan1.checked_sub_months(Months::new(m))
     }
     .ok_or_else(|| bad_call("DateSerial month out of range"))?;
-    let final_date = shifted_month
-        .checked_add_signed(Duration::days(day - 1))
-        .ok_or_else(|| bad_call("DateSerial day out of range"))?;
+    let final_date = shifted_month.checked_add_signed(Duration::days(day - 1)).ok_or_else(|| bad_call("DateSerial day out of range"))?;
     let dt = final_date.and_hms_opt(0, 0, 0).ok_or_else(|| bad_call("invalid date"))?;
     let serial = datetime_to_ole_serial(dt).ok_or_else(|| bad_call("date serial overflow"))?;
     Ok(Variant::Date(serial))
@@ -978,9 +975,7 @@ fn current_local_datetime() -> NaiveDateTime {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        NaiveDate::from_ymd_opt(2026, 1, 1)
-            .and_then(|d| d.and_hms_opt(0, 0, 0))
-            .unwrap_or_default()
+        NaiveDate::from_ymd_opt(2026, 1, 1).and_then(|d| d.and_hms_opt(0, 0, 0)).unwrap_or_default()
     }
 }
 
@@ -1172,11 +1167,7 @@ fn fn_str_comp(args: &[Option<Variant>]) -> Result<Variant, VbaError> {
     let s1 = v1.to_vba_string()?;
     let s2 = v2.to_vba_string()?;
     let compare = opt_arg(args, 2).map(Variant::to_i64).transpose()?.unwrap_or(0);
-    let ord = if compare == 1 {
-        s1.to_lowercase().cmp(&s2.to_lowercase())
-    } else {
-        s1.cmp(&s2)
-    };
+    let ord = if compare == 1 { s1.to_lowercase().cmp(&s2.to_lowercase()) } else { s1.cmp(&s2) };
     let n = match ord {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
@@ -1369,11 +1360,7 @@ fn format_numeric_pattern(value: f64, pattern: &str) -> String {
     while frac_out.len() > min_frac && frac_out.ends_with('0') {
         frac_out.pop();
     }
-    let mut int_out = if raw_int == "0" && min_int == 0 && !frac_out.is_empty() {
-        String::new()
-    } else {
-        raw_int.to_string()
-    };
+    let mut int_out = if raw_int == "0" && min_int == 0 && !frac_out.is_empty() { String::new() } else { raw_int.to_string() };
     if int_out.len() < min_int {
         let pad = "0".repeat(min_int - int_out.len());
         int_out = format!("{pad}{int_out}");
@@ -1699,10 +1686,8 @@ mod tests {
         let next_month = call("DateAdd", vec![Variant::String("m".into()), Variant::Int(1), leap])?;
         assert_eq!(next_month, Variant::Date(parse_vba_date("2024-03-29").ok_or("date")?));
 
-        let clamped = call(
-            "DateAdd",
-            vec![Variant::String("m".into()), Variant::Int(1), Variant::Date(parse_vba_date("2025-01-31").ok_or("date")?)],
-        )?;
+        let clamped =
+            call("DateAdd", vec![Variant::String("m".into()), Variant::Int(1), Variant::Date(parse_vba_date("2025-01-31").ok_or("date")?)])?;
         assert_eq!(clamped, Variant::Date(parse_vba_date("2025-02-28").ok_or("date")?));
         Ok(())
     }
@@ -1819,10 +1804,7 @@ mod tests {
             Variant::String("b".into())
         );
         assert_eq!(call("Choose", vec![Variant::Int(5), Variant::String("a".into())])?, Variant::Null);
-        assert_eq!(
-            call("Switch", vec![Variant::Bool(false), Variant::Int(1), Variant::Bool(true), Variant::Int(2)])?,
-            Variant::Int(2)
-        );
+        assert_eq!(call("Switch", vec![Variant::Bool(false), Variant::Int(1), Variant::Bool(true), Variant::Int(2)])?, Variant::Int(2));
 
         let arr = call("Array", vec![Variant::String("Apple".into()), Variant::String("banana".into()), Variant::String("Apricot".into())])?;
         let filtered = call("Filter", vec![arr.clone(), Variant::String("ap".into()), Variant::Bool(true), Variant::Int(1)])?;

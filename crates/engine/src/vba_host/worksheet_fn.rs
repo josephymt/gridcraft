@@ -49,9 +49,9 @@ impl EngineVbaHost<'_> {
                 && let Some(obj) = self.get_obj(*handle).copied()
             {
                 let target = match obj {
-                    HostObj::Range { sheet_uid, range }
-                    | HostObj::RangeRows { sheet_uid, range }
-                    | HostObj::RangeCols { sheet_uid, range } => Some((sheet_uid, range)),
+                    HostObj::Range { sheet_uid, range } | HostObj::RangeRows { sheet_uid, range } | HostObj::RangeCols { sheet_uid, range } => {
+                        Some((sheet_uid, range))
+                    }
                     _ => None,
                 };
                 if let Some((sheet_uid, range)) = target {
@@ -80,9 +80,9 @@ impl EngineVbaHost<'_> {
             return Err(runtime_err(424, "invalid host object"));
         };
         let (sheet_uid, range) = match obj {
-            HostObj::Range { sheet_uid, range }
-            | HostObj::RangeRows { sheet_uid, range }
-            | HostObj::RangeCols { sheet_uid, range } => (sheet_uid, range),
+            HostObj::Range { sheet_uid, range } | HostObj::RangeRows { sheet_uid, range } | HostObj::RangeCols { sheet_uid, range } => {
+                (sheet_uid, range)
+            }
             _ => return Err(runtime_err(1004, "WorksheetFunction object argument must be a Range")),
         };
         let si = self.sheet_index_for_uid(sheet_uid)?;

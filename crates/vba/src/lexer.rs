@@ -386,11 +386,7 @@ impl<'a> Lexer<'a> {
             }
             b'>' => TokenKind::Gt,
             other => {
-                return Err(VbaError::Lex {
-                    line: span.line,
-                    col: span.col,
-                    message: format!("unexpected character `{}`", char::from(other)),
-                });
+                return Err(VbaError::Lex { line: span.line, col: span.col, message: format!("unexpected character `{}`", char::from(other)) });
             }
         };
         self.at_stmt_start = false;
@@ -442,8 +438,11 @@ impl<'a> Lexer<'a> {
             if b == b'#' {
                 let raw = &self.src[start..self.pos];
                 self.advance_byte();
-                let serial = parse_vba_date(raw)
-                    .ok_or_else(|| VbaError::Lex { line: span.line, col: span.col, message: format!("invalid date literal `#{raw}#`") })?;
+                let serial = parse_vba_date(raw).ok_or_else(|| VbaError::Lex {
+                    line: span.line,
+                    col: span.col,
+                    message: format!("invalid date literal `#{raw}#`"),
+                })?;
                 return Ok(Token { kind: TokenKind::Date(serial), span });
             }
             if b == b'\n' || b == b'\r' {
@@ -473,8 +472,11 @@ impl<'a> Lexer<'a> {
         if matches!(self.peek(), Some(b'&' | b'%')) {
             self.advance_byte();
         }
-        let val = i64::from_str_radix(digits, radix)
-            .map_err(|_| VbaError::Lex { line: span.line, col: span.col, message: format!("invalid radix literal `{digits}`") })?;
+        let val = i64::from_str_radix(digits, radix).map_err(|_| VbaError::Lex {
+            line: span.line,
+            col: span.col,
+            message: format!("invalid radix literal `{digits}`"),
+        })?;
         Ok(Token { kind: TokenKind::Int(val), span })
     }
 
@@ -488,9 +490,7 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
-        if self.peek() == Some(b'.')
-            && (self.pos == start || self.peek_at(1).is_some_and(|b| b.is_ascii_digit()))
-        {
+        if self.peek() == Some(b'.') && (self.pos == start || self.peek_at(1).is_some_and(|b| b.is_ascii_digit())) {
             is_float = true;
             self.advance_byte();
             while let Some(b) = self.peek() {
@@ -527,12 +527,13 @@ impl<'a> Lexer<'a> {
             }
             self.advance_byte();
         }
-        if !is_float && !force_float && let Ok(i) = text.parse::<i64>() {
+        if !is_float
+            && !force_float
+            && let Ok(i) = text.parse::<i64>()
+        {
             return Ok(Token { kind: TokenKind::Int(i), span });
         }
-        let f = text
-            .parse::<f64>()
-            .map_err(|_| VbaError::Lex { line: span.line, col: span.col, message: format!("invalid number `{text}`") })?;
+        let f = text.parse::<f64>().map_err(|_| VbaError::Lex { line: span.line, col: span.col, message: format!("invalid number `{text}`") })?;
         Ok(Token { kind: TokenKind::Float(f), span })
     }
 

@@ -193,10 +193,10 @@ impl VbaHost for CalcUdfHost<'_> {
         } else {
             let text = arg1.to_vba_string()?;
             if let Some((sh_name, addr)) = text.split_once('!') {
-                let s = self.wb.sheet_index(sh_name.trim_matches('\'')).ok_or_else(|| VbaError::Runtime {
-                    number: 9,
-                    message: "sheet not found".into(),
-                })?;
+                let s = self
+                    .wb
+                    .sheet_index(sh_name.trim_matches('\''))
+                    .ok_or_else(|| VbaError::Runtime { number: 9, message: "sheet not found".into() })?;
                 let r = RangeRef::parse(addr).ok_or_else(invalid)?;
                 return Ok(self.push_obj(CalcObj::Range { sheet: s, range: r }));
             }

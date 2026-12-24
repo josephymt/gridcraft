@@ -262,12 +262,7 @@ impl EngineVbaHost<'_> {
         Ok(self.push_obj(HostObj::Range { sheet_uid: final_uid, range: final_range }))
     }
 
-    fn resolve_single_range_arg(
-        &self,
-        default_uid: u64,
-        arg: &Variant,
-        base_range: Option<RangeRef>,
-    ) -> Result<(u64, RangeRef), VbaError> {
+    fn resolve_single_range_arg(&self, default_uid: u64, arg: &Variant, base_range: Option<RangeRef>) -> Result<(u64, RangeRef), VbaError> {
         if let Variant::Object(h) = arg {
             return match self.get_obj(*h) {
                 Some(HostObj::Range { sheet_uid, range }) => Ok((*sheet_uid, *range)),
@@ -620,11 +615,7 @@ impl EngineVbaHost<'_> {
             for (dc, c) in (range.start.col..=range.end.col).enumerate() {
                 let ri = r_lo + dr as i64;
                 let ci = c_lo + dc as i64;
-                let text = if ri <= r_hi && ci <= c_hi {
-                    arr.get(&[ri, ci])?.to_vba_string()?
-                } else {
-                    String::new()
-                };
+                let text = if ri <= r_hi && ci <= c_hi { arr.get(&[ri, ci])?.to_vba_string()? } else { String::new() };
                 let f = text.starts_with('=').then(|| Formula::new(&text));
                 self.write_single_cell_formula(si, CellRef::new(r, c), &text, f.as_ref(), 0, 0)?;
             }
@@ -1014,12 +1005,7 @@ impl EngineVbaHost<'_> {
         }
     }
 
-    fn apply_style_to_range(
-        &mut self,
-        sheet_uid: u64,
-        range: RangeRef,
-        mut f: impl FnMut(&mut gridcraft_model::Style),
-    ) -> Result<(), VbaError> {
+    fn apply_style_to_range(&mut self, sheet_uid: u64, range: RangeRef, mut f: impl FnMut(&mut gridcraft_model::Style)) -> Result<(), VbaError> {
         if range.count() > MAX_VBA_RANGE_CELLS {
             return Err(runtime_err(7, "range too large for style update"));
         }

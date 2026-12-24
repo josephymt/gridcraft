@@ -436,46 +436,38 @@ pub fn trust_bar(app: &mut SheetApp, ui: &mut Ui) {
     let mut do_view = false;
     let mut do_dismiss = false;
 
-    egui::Panel::top("vba_trust_bar")
-        .frame(egui::Frame::NONE.fill(t.notice_warn_bg).inner_margin(egui::Margin::symmetric(12, 4)))
-        .show(ui, |ui| {
-            let bar = ui.max_rect();
-            ui.painter().rect_stroke(bar, 0.0, Stroke::new(1.0, t.notice_warn_border), StrokeKind::Inside);
-            egui::containers::Sides::new().shrink_left().wrap().show(
-                ui,
-                |ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 8.0, t.warning);
-                    ui.painter().text(r.center(), Align2::CENTER_CENTER, "!", theme::ui_bold(12.0), t.on_warning);
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(app.ui.language.tr("Security Warning: Macros have been disabled."))
-                            .font(theme::ui_font(12.5))
-                            .color(t.text),
-                    );
-                },
-                |ui| {
-                    let close_resp = icon_button(ui, Icon::Close, t.text_dim, "Dismiss", vec2(20.0, 20.0)).accessible_name("Dismiss security warning");
-                    if close_resp.clicked() {
-                        do_dismiss = true;
-                    }
-                    if ui
-                        .button(RichText::new(app.ui.language.tr("View VBA…")).font(theme::ui_font(12.5)))
-                        .on_hover_text("Inspect or edit this workbook's VBA modules")
-                        .clicked()
-                    {
-                        do_view = true;
-                    }
-                    let enable_btn = egui::Button::new(
-                        RichText::new(app.ui.language.tr("Enable Macros")).font(theme::ui_bold(12.5)).color(t.on_accent),
-                    )
+    egui::Panel::top("vba_trust_bar").frame(egui::Frame::NONE.fill(t.notice_warn_bg).inner_margin(egui::Margin::symmetric(12, 4))).show(ui, |ui| {
+        let bar = ui.max_rect();
+        ui.painter().rect_stroke(bar, 0.0, Stroke::new(1.0, t.notice_warn_border), StrokeKind::Inside);
+        egui::containers::Sides::new().shrink_left().wrap().show(
+            ui,
+            |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                ui.painter().circle_filled(r.center(), 8.0, t.warning);
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, "!", theme::ui_bold(12.0), t.on_warning);
+                ui.add_space(6.0);
+                ui.label(RichText::new(app.ui.language.tr("Security Warning: Macros have been disabled.")).font(theme::ui_font(12.5)).color(t.text));
+            },
+            |ui| {
+                let close_resp = icon_button(ui, Icon::Close, t.text_dim, "Dismiss", vec2(20.0, 20.0)).accessible_name("Dismiss security warning");
+                if close_resp.clicked() {
+                    do_dismiss = true;
+                }
+                if ui
+                    .button(RichText::new(app.ui.language.tr("View VBA…")).font(theme::ui_font(12.5)))
+                    .on_hover_text("Inspect or edit this workbook's VBA modules")
+                    .clicked()
+                {
+                    do_view = true;
+                }
+                let enable_btn = egui::Button::new(RichText::new(app.ui.language.tr("Enable Macros")).font(theme::ui_bold(12.5)).color(t.on_accent))
                     .fill(t.accent);
-                    if ui.add(enable_btn).on_hover_text("Enable VBA macros for this workbook in this session").clicked() {
-                        do_enable = true;
-                    }
-                },
-            );
-        });
+                if ui.add(enable_btn).on_hover_text("Enable VBA macros for this workbook in this session").clicked() {
+                    do_enable = true;
+                }
+            },
+        );
+    });
 
     if do_enable {
         enable_macros(app);
@@ -604,9 +596,8 @@ fn input_box_modal(app: &mut SheetApp, ctx: &egui::Context) {
         ui.add_space(4.0);
         let prompt_lbl = ui.add(egui::Label::new(RichText::new(&ib.prompt).color(t.text)).wrap());
         ui.add_space(6.0);
-        let edit = ui
-            .add(egui::TextEdit::singleline(&mut ib.value).desired_width(f32::INFINITY).id_salt("vba_inputbox_field"))
-            .labelled_by(prompt_lbl.id);
+        let edit =
+            ui.add(egui::TextEdit::singleline(&mut ib.value).desired_width(f32::INFINITY).id_salt("vba_inputbox_field")).labelled_by(prompt_lbl.id);
         if ib.focus_requested {
             edit.request_focus();
             ib.focus_requested = false;

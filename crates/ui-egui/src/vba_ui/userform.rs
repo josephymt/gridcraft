@@ -78,38 +78,26 @@ pub fn show_preview(ui: &mut Ui, module_name: &str, source: &str, values: &mut F
 
     egui::ScrollArea::vertical().id_salt("vba_userform_preview_scroll").show(ui, |ui| {
         let card_width = ui.available_width().clamp(260.0, 460.0);
-        egui::Frame::NONE
-            .fill(t.window)
-            .stroke(Stroke::new(1.0, t.input_border))
-            .corner_radius(6.0)
-            .show(ui, |ui| {
-                ui.set_width(card_width);
-                egui::Frame::NONE.fill(t.ribbon).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(&spec.caption).font(theme::ui_bold(13.0)).color(t.text));
-                    });
+        egui::Frame::NONE.fill(t.window).stroke(Stroke::new(1.0, t.input_border)).corner_radius(6.0).show(ui, |ui| {
+            ui.set_width(card_width);
+            egui::Frame::NONE.fill(t.ribbon).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(&spec.caption).font(theme::ui_bold(13.0)).color(t.text));
                 });
-                let sep_rect = ui.available_rect_before_wrap();
-                ui.painter().line_segment(
-                    [sep_rect.left_top(), egui::pos2(sep_rect.right(), sep_rect.top())],
-                    Stroke::new(1.0, t.ribbon_border),
-                );
-                egui::Frame::NONE.inner_margin(12.0).show(ui, |ui| {
-                    render_form_controls(ui, &spec, card_width, values, clicked_handler, &t);
-                });
-                let outer = ui.min_rect();
-                ui.painter().rect_stroke(outer, 6.0, Stroke::new(1.0, t.ribbon_border), StrokeKind::Inside);
             });
+            let sep_rect = ui.available_rect_before_wrap();
+            ui.painter().line_segment([sep_rect.left_top(), egui::pos2(sep_rect.right(), sep_rect.top())], Stroke::new(1.0, t.ribbon_border));
+            egui::Frame::NONE.inner_margin(12.0).show(ui, |ui| {
+                render_form_controls(ui, &spec, card_width, values, clicked_handler, &t);
+            });
+            let outer = ui.min_rect();
+            ui.painter().rect_stroke(outer, 6.0, Stroke::new(1.0, t.ribbon_border), StrokeKind::Inside);
+        });
     });
 }
 
 fn control_items(ctrl: &UserFormControl) -> Vec<String> {
-    ctrl.text
-        .split(['\n', ';', '|', ','])
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect()
+    ctrl.text.split(['\n', ';', '|', ',']).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
 fn render_form_controls(
@@ -133,8 +121,7 @@ fn render_form_controls(
                 let caption = if ctrl.caption.is_empty() { ctrl.name.as_str() } else { ctrl.caption.as_str() };
                 let start = idx + 1;
                 let mut end = start;
-                while end < spec.controls.len()
-                    && !matches!(spec.controls[end].kind, UserFormControlKind::Frame | UserFormControlKind::CommandButton)
+                while end < spec.controls.len() && !matches!(spec.controls[end].kind, UserFormControlKind::Frame | UserFormControlKind::CommandButton)
                 {
                     end += 1;
                 }
@@ -179,32 +166,20 @@ fn render_frame_group(
     t: &Tokens,
 ) {
     let inner_width = (card_width - 44.0).max(148.0);
-    egui::Frame::NONE
-        .fill(t.ribbon)
-        .stroke(Stroke::new(1.0, t.input_border))
-        .corner_radius(4.0)
-        .inner_margin(8.0)
-        .show(ui, |ui| {
-            ui.set_min_width(inner_width);
-            ui.label(egui::RichText::new(caption).font(theme::ui_bold(12.0)).color(t.text));
-            if !children.is_empty() {
-                ui.add_space(4.0);
-                for child in children {
-                    render_single_control(ui, form_name, child, inner_width, values, t);
-                }
+    egui::Frame::NONE.fill(t.ribbon).stroke(Stroke::new(1.0, t.input_border)).corner_radius(4.0).inner_margin(8.0).show(ui, |ui| {
+        ui.set_min_width(inner_width);
+        ui.label(egui::RichText::new(caption).font(theme::ui_bold(12.0)).color(t.text));
+        if !children.is_empty() {
+            ui.add_space(4.0);
+            for child in children {
+                render_single_control(ui, form_name, child, inner_width, values, t);
             }
-        });
+        }
+    });
     ui.add_space(6.0);
 }
 
-fn render_single_control(
-    ui: &mut Ui,
-    form_name: &str,
-    ctrl: &UserFormControl,
-    field_width: f32,
-    values: &mut FormPreviewValues,
-    t: &Tokens,
-) {
+fn render_single_control(ui: &mut Ui, form_name: &str, ctrl: &UserFormControl, field_width: f32, values: &mut FormPreviewValues, t: &Tokens) {
     match ctrl.kind {
         UserFormControlKind::Label => {
             ui.label(egui::RichText::new(&ctrl.caption).color(t.text));
@@ -213,11 +188,7 @@ fn render_single_control(
         UserFormControlKind::TextBox => {
             let buf = values.texts.entry(ctrl.name.clone()).or_insert_with(|| ctrl.text.clone());
             let _ = ui
-                .add(
-                    egui::TextEdit::singleline(buf)
-                        .desired_width(field_width)
-                        .id_salt(("vba_form_tb", form_name, &ctrl.name)),
-                )
+                .add(egui::TextEdit::singleline(buf).desired_width(field_width).id_salt(("vba_form_tb", form_name, &ctrl.name)))
                 .accessible_name(&ctrl.name);
             ui.add_space(6.0);
         }
@@ -238,22 +209,12 @@ fn render_single_control(
     }
 }
 
-fn render_combo_box(
-    ui: &mut Ui,
-    form_name: &str,
-    ctrl: &UserFormControl,
-    field_width: f32,
-    values: &mut FormPreviewValues,
-    t: &Tokens,
-) {
+fn render_combo_box(ui: &mut Ui, form_name: &str, ctrl: &UserFormControl, field_width: f32, values: &mut FormPreviewValues, t: &Tokens) {
     if !ctrl.caption.is_empty() {
         ui.label(egui::RichText::new(&ctrl.caption).font(theme::ui_font(12.0)).color(t.text_dim));
     }
     let items = control_items(ctrl);
-    let selected = values
-        .texts
-        .entry(ctrl.name.clone())
-        .or_insert_with(|| items.first().cloned().unwrap_or_else(|| ctrl.text.clone()));
+    let selected = values.texts.entry(ctrl.name.clone()).or_insert_with(|| items.first().cloned().unwrap_or_else(|| ctrl.text.clone()));
     let display = if selected.is_empty() { ctrl.name.as_str() } else { selected.as_str() };
     let a11y_name = if ctrl.caption.is_empty() { ctrl.name.as_str() } else { ctrl.caption.as_str() };
     let _ = egui::ComboBox::from_id_salt(("vba_form_combo", form_name, &ctrl.name))
@@ -272,47 +233,26 @@ fn render_combo_box(
         .accessible_name(a11y_name);
 }
 
-fn render_list_box(
-    ui: &mut Ui,
-    form_name: &str,
-    ctrl: &UserFormControl,
-    field_width: f32,
-    values: &mut FormPreviewValues,
-    t: &Tokens,
-) {
+fn render_list_box(ui: &mut Ui, form_name: &str, ctrl: &UserFormControl, field_width: f32, values: &mut FormPreviewValues, t: &Tokens) {
     if !ctrl.caption.is_empty() {
         ui.label(egui::RichText::new(&ctrl.caption).font(theme::ui_font(12.0)).color(t.text_dim));
     }
     let items = control_items(ctrl);
-    let selected = values
-        .texts
-        .entry(ctrl.name.clone())
-        .or_insert_with(|| items.first().cloned().unwrap_or_default());
-    egui::Frame::NONE
-        .fill(t.input_bg)
-        .stroke(Stroke::new(1.0, t.input_border))
-        .corner_radius(3.0)
-        .inner_margin(4.0)
-        .show(ui, |ui| {
-            let list_w = (field_width - 8.0).max(140.0);
-            ui.set_min_width(list_w);
-            egui::ScrollArea::vertical()
-                .id_salt(("vba_form_list", form_name, &ctrl.name))
-                .max_height(84.0)
-                .show(ui, |ui| {
-                    if items.is_empty() {
-                        ui.label(egui::RichText::new(format!("{} (empty)", ctrl.name)).italics().color(t.text_dim));
-                    } else {
-                        for item in &items {
-                            let is_selected = *selected == *item;
-                            if ui
-                                .add(egui::Button::selectable(is_selected, item.as_str()).min_size(vec2((list_w - 4.0).max(136.0), 20.0)))
-                                .clicked()
-                            {
-                                *selected = item.clone();
-                            }
-                        }
+    let selected = values.texts.entry(ctrl.name.clone()).or_insert_with(|| items.first().cloned().unwrap_or_default());
+    egui::Frame::NONE.fill(t.input_bg).stroke(Stroke::new(1.0, t.input_border)).corner_radius(3.0).inner_margin(4.0).show(ui, |ui| {
+        let list_w = (field_width - 8.0).max(140.0);
+        ui.set_min_width(list_w);
+        egui::ScrollArea::vertical().id_salt(("vba_form_list", form_name, &ctrl.name)).max_height(84.0).show(ui, |ui| {
+            if items.is_empty() {
+                ui.label(egui::RichText::new(format!("{} (empty)", ctrl.name)).italics().color(t.text_dim));
+            } else {
+                for item in &items {
+                    let is_selected = *selected == *item;
+                    if ui.add(egui::Button::selectable(is_selected, item.as_str()).min_size(vec2((list_w - 4.0).max(136.0), 20.0))).clicked() {
+                        *selected = item.clone();
                     }
-                });
+                }
+            }
         });
+    });
 }

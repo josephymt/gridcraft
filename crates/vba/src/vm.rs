@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    BinaryOp, CallArg, CaseArm, ConstDecl, EnumDecl, ErrorAction, ExitKind, Expr, ParsedModule, PassMode, PrintItem, PrintSep, ProcDecl,
-    ProcKind, ResumeTarget, Stmt, UnaryOp, VarDecl, Visibility,
+    BinaryOp, CallArg, CaseArm, ConstDecl, EnumDecl, ErrorAction, ExitKind, Expr, ParsedModule, PassMode, PrintItem, PrintSep, ProcDecl, ProcKind,
+    ResumeTarget, Stmt, UnaryOp, VarDecl, Visibility,
 };
 use crate::error::VbaError;
 use crate::host::{NoOpHost, VbaHost};
@@ -166,11 +166,7 @@ impl VbaProgram {
             for p in &m.procs {
                 if p.decl.kind == ProcKind::Function && p.decl.visibility == Visibility::Public {
                     let min_args = p.decl.params.iter().filter(|param| !param.optional && !param.is_param_array).count();
-                    let max_args = if p.decl.params.last().is_some_and(|param| param.is_param_array) {
-                        usize::MAX
-                    } else {
-                        p.decl.params.len()
-                    };
+                    let max_args = if p.decl.params.last().is_some_and(|param| param.is_param_array) { usize::MAX } else { p.decl.params.len() };
                     out.push(UdfInfo { name: p.decl.name.clone(), module: m.name.clone(), min_args, max_args });
                 }
             }
@@ -636,10 +632,7 @@ impl<'a> Vm<'a> {
     /// Invokes a `Sub` (public or private) inside a specific module, e.g. `ThisWorkbook.Workbook_Open`
     /// or `Sheet1.Worksheet_Change(Target)`.
     pub fn call_module_sub(&mut self, module: &str, name: &str, args: &[Variant]) -> Result<(), VbaError> {
-        let (mi, pi) = self
-            .program
-            .find_module_proc(module, name)
-            .ok_or_else(|| VbaError::ProcNotFound(format!("{module}.{name}")))?;
+        let (mi, pi) = self.program.find_module_proc(module, name).ok_or_else(|| VbaError::ProcNotFound(format!("{module}.{name}")))?;
         let call_args = args.iter().cloned().map(|v| PassedArg { slot: None, value: Some(v) }).collect();
         let _ = self.invoke_proc(mi, pi, call_args)?;
         Ok(())
@@ -779,21 +772,14 @@ impl<'a> Vm<'a> {
                     self.alloc_slot(def)
                 }
                 None | Some(PassedArg { value: None, .. }) => {
-                    return Err(VbaError::Runtime {
-                        number: 449,
-                        message: format!("argument `{}` is not optional", param.name),
-                    });
+                    return Err(VbaError::Runtime { number: 449, message: format!("argument `{}` is not optional", param.name) });
                 }
             };
             vars.insert(param.name.to_ascii_lowercase(), slot);
         }
         if has_param_array {
-            let tail_items: Vec<Variant> = passed
-                .get(fixed_count..)
-                .unwrap_or(&[])
-                .iter()
-                .map(|a| a.value.clone().unwrap_or(Variant::Empty))
-                .collect();
+            let tail_items: Vec<Variant> =
+                passed.get(fixed_count..).unwrap_or(&[]).iter().map(|a| a.value.clone().unwrap_or(Variant::Empty)).collect();
             let slot = self.alloc_slot(Variant::Array(VbaArray::new_1d(0, tail_items)?));
             vars.insert(proc_decl.params[fixed_count].name.to_ascii_lowercase(), slot);
         }
@@ -819,11 +805,7 @@ impl<'a> Vm<'a> {
         match ret_slot {
             Some(s) => {
                 let raw = self.slots[s].clone();
-                let val = if is_scalar_declared_type(proc_decl.return_type.as_deref()) {
-                    self.resolve_default_value(raw)?
-                } else {
-                    raw
-                };
+                let val = if is_scalar_declared_type(proc_decl.return_type.as_deref()) { self.resolve_default_value(raw)? } else { raw };
                 coerce_to_declared_type(val, proc_decl.return_type.as_deref())
             }
             None => Ok(Variant::Empty),
@@ -1123,8 +1105,7 @@ impl<'a> Vm<'a> {
                 CaseArm::Range(lo_e, hi_e) => {
                     let lo = self.eval_expr_value(frame, lo_e)?;
                     let hi = self.eval_expr_value(frame, hi_e)?;
-                    matches!(lhs.compare_op(CmpOp::Ge, &lo)?, Variant::Bool(true))
-                        && matches!(lhs.compare_op(CmpOp::Le, &hi)?, Variant::Bool(true))
+                    matches!(lhs.compare_op(CmpOp::Ge, &lo)?, Variant::Bool(true)) && matches!(lhs.compare_op(CmpOp::Le, &hi)?, Variant::Bool(true))
                 }
                 CaseArm::Is(op, e) => {
                     let rhs = self.eval_expr_value(frame, e)?;
@@ -1158,12 +1139,8 @@ impl<'a> Vm<'a> {
 
     fn check_blocked_api(&self, name: &str) -> Result<(), VbaError> {
         match name.to_ascii_lowercase().as_str() {
-            "shell" if !self.config.policy.allow_shell => {
-                Err(VbaError::SecurityBlocked("Shell execution is blocked by VBA sandbox policy".into()))
-            }
-            "kill" | "filecopy" | "rmdir" | "mkdir" | "open" | "chdir" | "chdrive" | "setattr"
-                if !self.config.policy.allow_file_io =>
-            {
+            "shell" if !self.config.policy.allow_shell => Err(VbaError::SecurityBlocked("Shell execution is blocked by VBA sandbox policy".into())),
+            "kill" | "filecopy" | "rmdir" | "mkdir" | "open" | "chdir" | "chdrive" | "setattr" if !self.config.policy.allow_file_io => {
                 Err(VbaError::SecurityBlocked(format!("filesystem API `{name}` is blocked by VBA sandbox policy")))
             }
             "getobject" if !self.config.policy.allow_unsafe_com => {
@@ -1179,9 +1156,7 @@ impl<'a> Vm<'a> {
             "vbscript.regexp" => Ok(Variant::Object(self.builtins.new_regexp())),
             _ => {
                 if !self.config.policy.allow_unsafe_com {
-                    return Err(VbaError::SecurityBlocked(format!(
-                        "CreateObject(\"{prog_id}\") is blocked by VBA sandbox policy"
-                    )));
+                    return Err(VbaError::SecurityBlocked(format!("CreateObject(\"{prog_id}\") is blocked by VBA sandbox policy")));
                 }
                 Err(VbaError::HostUnsupported(format!("CreateObject(\"{prog_id}\") is not supported")))
             }
@@ -1504,7 +1479,8 @@ impl<'a> Vm<'a> {
                 let vals = self.eval_arg_values_opt_resolved(frame, args)?;
                 let number = vals.first().and_then(Option::as_ref).map(Variant::to_i64).transpose()?.unwrap_or(5);
                 let num_u32 = u32::try_from(number).unwrap_or(5);
-                let desc = vals.get(2).and_then(Option::as_ref).map(Variant::to_vba_string).transpose()?.unwrap_or_else(|| format!("Error {num_u32}"));
+                let desc =
+                    vals.get(2).and_then(Option::as_ref).map(Variant::to_vba_string).transpose()?.unwrap_or_else(|| format!("Error {num_u32}"));
                 Err(VbaError::Runtime { number: num_u32, message: desc })
             }
             _ => Err(VbaError::Runtime { number: 438, message: format!("Err.{member} not supported") }),
@@ -1958,12 +1934,7 @@ impl<'a> Vm<'a> {
         Ok(out)
     }
 
-    fn prepare_named_proc_args(
-        &mut self,
-        frame: &mut Frame,
-        params: &[crate::ast::ParamDecl],
-        args: &[CallArg],
-    ) -> Result<Vec<PassedArg>, VbaError> {
+    fn prepare_named_proc_args(&mut self, frame: &mut Frame, params: &[crate::ast::ParamDecl], args: &[CallArg]) -> Result<Vec<PassedArg>, VbaError> {
         let mut slots: Vec<Option<PassedArg>> = (0..params.len()).map(|_| None).collect();
         for (pos_idx, arg) in args.iter().enumerate() {
             let idx = if let Some(name) = &arg.name {
@@ -2316,11 +2287,7 @@ End Function
         impl VbaHost for MockHost {
             fn range(&mut self, _sheet: Option<ObjectHandle>, arg1: &Variant, _arg2: Option<&Variant>) -> Result<ObjectHandle, VbaError> {
                 let addr = arg1.to_vba_string()?;
-                if addr.eq_ignore_ascii_case("A1") {
-                    Ok(ObjectHandle(1))
-                } else {
-                    Ok(ObjectHandle(2))
-                }
+                if addr.eq_ignore_ascii_case("A1") { Ok(ObjectHandle(1)) } else { Ok(ObjectHandle(2)) }
             }
             fn get_property(&mut self, obj: ObjectHandle, member: &str, _args: &[Variant]) -> Result<Variant, VbaError> {
                 if member.eq_ignore_ascii_case("Value") {
@@ -2430,10 +2397,7 @@ Public Function TestCollection() As String
     TestCollection = acc & "|" & c.Count & "|" & c2(1) & ":" & c2(2) & "|" & dupErr
 End Function
 "#;
-        assert_eq!(
-            run_source_function(src, "TestCollection", &[])?,
-            Variant::String("alpha,gamma,delta,|3|alpha:gamma|457".into())
-        );
+        assert_eq!(run_source_function(src, "TestCollection", &[])?, Variant::String("alpha,gamma,delta,|3|alpha:gamma|457".into()));
         Ok(())
     }
 
@@ -2466,10 +2430,7 @@ Public Function TestDictionary() As String
     TestDictionary = joined & "|" & hasLower & "|" & ks(0) & ":" & vs(1) & "|" & cBefore & ":" & cMid & ":" & d.Count & ":" & d.CompareMode
 End Function
 "#;
-        assert_eq!(
-            run_source_function(src, "TestDictionary", &[])?,
-            Variant::String("Apple=15;Banana=20;Cherry=30;|True|Apple:20|3:2:0:1".into())
-        );
+        assert_eq!(run_source_function(src, "TestDictionary", &[])?, Variant::String("Apple=15;Banana=20;Cherry=30;|True|Apple:20|3:2:0:1".into()));
         Ok(())
     }
 
@@ -2561,9 +2522,7 @@ End Function
                 let obj = self.get(object)?;
                 match (obj, member.to_ascii_lowercase().as_str()) {
                     (Obj::App, "calculation") => Ok(Variant::Int(self.calc_mode)),
-                    (Obj::Cell { sheet, row, col }, "value") => {
-                        Ok(self.cells.get(&(sheet, row, col)).cloned().unwrap_or(Variant::Empty))
-                    }
+                    (Obj::Cell { sheet, row, col }, "value") => Ok(self.cells.get(&(sheet, row, col)).cloned().unwrap_or(Variant::Empty)),
                     (Obj::Cell { row, .. }, "row") => Ok(Variant::Int(row)),
                     (Obj::Cell { sheet, row, col }, "offset") => {
                         let dr = args.first().map(Variant::to_i64).transpose()?.unwrap_or(0);
@@ -2580,12 +2539,8 @@ End Function
                         }
                         Ok(Variant::Object(self.push(Obj::Cell { sheet, row: r, col })))
                     }
-                    (Obj::Cell { sheet, row, col }, "interior") => {
-                        Ok(Variant::Object(self.push(Obj::Interior { sheet, row, col })))
-                    }
-                    (Obj::Interior { sheet, row, col }, "color") => {
-                        Ok(Variant::Int(*self.colors.get(&(sheet, row, col)).unwrap_or(&0)))
-                    }
+                    (Obj::Cell { sheet, row, col }, "interior") => Ok(Variant::Object(self.push(Obj::Interior { sheet, row, col }))),
+                    (Obj::Interior { sheet, row, col }, "color") => Ok(Variant::Int(*self.colors.get(&(sheet, row, col)).unwrap_or(&0))),
                     _ => Err(VbaError::HostUnsupported(member.to_string())),
                 }
             }
@@ -2802,10 +2757,7 @@ End Sub
 "#;
         // Low(0) + Medium(5) + High(6) + Priority.Urgent(15) + p(0) = 26
         assert_eq!(run_source_function(src, "CheckEnums", &[])?, Variant::Int(26));
-        assert_eq!(
-            run_source_function(src, "SumAll", &[Variant::Int(2), Variant::Int(3), Variant::Int(4), Variant::Int(5)])?,
-            Variant::Int(24)
-        );
+        assert_eq!(run_source_function(src, "SumAll", &[Variant::Int(2), Variant::Int(3), Variant::Int(4), Variant::Int(5)])?, Variant::Int(24));
         // Zero trailing args to ParamArray -> LBound=0, UBound=-1 -> loop doesn't execute -> 0
         assert_eq!(run_source_function(src, "SumAll", &[Variant::Int(10)])?, Variant::Int(0));
 

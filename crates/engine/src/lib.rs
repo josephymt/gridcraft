@@ -856,9 +856,7 @@ impl Session {
         self.docs.push(d);
         let w = self.push_window(uid);
         self.activate_window(w);
-        if run_open
-            && let Ok(open) = cmd::extra::fire_workbook_open(self, false)
-        {
+        if run_open && let Ok(open) = cmd::extra::fire_workbook_open(self, false) {
             for msg in open.messages {
                 self.ui_requests.push(UiRequest::Message(msg.prompt));
             }

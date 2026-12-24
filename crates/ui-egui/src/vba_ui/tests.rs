@@ -192,12 +192,8 @@ Attribute VB_Name = "frmOrder"
 
 #[test]
 fn trust_bar_renders_for_untrusted_vba_and_respects_dismiss_and_trust() {
-    let module = VbaModule {
-        name: "Module1".into(),
-        stream_name: "Module1".into(),
-        kind: ModuleKind::Standard,
-        source: "Public Sub Main()\nEnd Sub".into(),
-    };
+    let module =
+        VbaModule { name: "Module1".into(), stream_name: "Module1".into(), kind: ModuleKind::Standard, source: "Public Sub Main()\nEnd Sub".into() };
     let mut app = app_with_vba(vec![module], MacroTrust::Untrusted);
     let uid = app.session.active().expect("doc").uid;
     assert!(inspect_trust_prompt(&app).is_some_and(|p| p.has_vba && p.trust == MacroTrust::Untrusted));
@@ -512,4 +508,3 @@ fn userform_preview_renders_combobox_listbox_and_frame_controls() {
     assert!(text.contains("West"), "{text}");
     assert!(text.contains("Save"), "{text}");
 }
-

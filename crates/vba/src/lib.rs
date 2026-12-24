@@ -17,8 +17,8 @@ pub mod vm;
 pub use error::VbaError;
 pub use host::{NoOpHost, VbaHost};
 pub use ovba::{
-    MAX_DECOMPRESSED_BYTES, MacroTrust, ModuleKind, VbaModule, VbaProject, build_ovba_project_bin,
-    build_ovba_project_bin_from_modules, compress_ovba, decompress_ovba, extract_ovba_modules,
+    MAX_DECOMPRESSED_BYTES, MacroTrust, ModuleKind, VbaModule, VbaProject, build_ovba_project_bin, build_ovba_project_bin_from_modules,
+    compress_ovba, decompress_ovba, extract_ovba_modules,
 };
 pub use parser::parse_module;
 pub use userform::{UserFormControl, UserFormControlKind, UserFormSpec, parse_userform_spec};

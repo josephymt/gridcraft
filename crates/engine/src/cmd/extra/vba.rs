@@ -62,10 +62,7 @@ fn module_kind_str(kind: ModuleKind, source: &str) -> &'static str {
         ModuleKind::Document => {
             if gridcraft_vba::parse_userform_spec(source).is_some() {
                 "form"
-            } else if source.contains("00020819-")
-                || source.contains("00020820-")
-                || source.contains("Attribute VB_Customizable = True")
-            {
+            } else if source.contains("00020819-") || source.contains("00020820-") || source.contains("Attribute VB_Customizable = True") {
                 "document"
             } else if source.contains("Attribute VB_Creatable") {
                 "class"
@@ -104,12 +101,7 @@ fn compile_lenient(project: &VbaProject) -> VbaProgram {
 }
 
 fn messages_json(messages: &[VbaMessage]) -> Json {
-    Json::Array(
-        messages
-            .iter()
-            .map(|m| json!({"prompt": m.prompt, "title": m.title, "buttons": m.buttons}))
-            .collect(),
-    )
+    Json::Array(messages.iter().map(|m| json!({"prompt": m.prompt, "title": m.title, "buttons": m.buttons})).collect())
 }
 
 fn trust(s: &mut Session, p: &Json) -> Result<Json> {
@@ -124,11 +116,7 @@ fn trust(s: &mut Session, p: &Json) -> Result<Json> {
         d.calc.recalc_all(wb);
         d.revision += 1;
     }
-    let open = if trusted && !was_trusted && run_open {
-        fire_workbook_open(s, true)?
-    } else {
-        OpenEventOutcome::default()
-    };
+    let open = if trusted && !was_trusted && run_open { fire_workbook_open(s, true)? } else { OpenEventOutcome::default() };
     Ok(json!({
         "trusted": trusted,
         "messages": messages_json(&open.messages),
@@ -160,11 +148,7 @@ fn list(s: &mut Session, _: &Json) -> Result<Json> {
             })
         })
         .collect();
-    let subs: Vec<Json> = program
-        .public_subs()
-        .into_iter()
-        .map(|sub| json!({"name": sub.name, "module": sub.module}))
-        .collect();
+    let subs: Vec<Json> = program.public_subs().into_iter().map(|sub| json!({"name": sub.name, "module": sub.module})).collect();
     let functions: Vec<Json> = program
         .public_udfs()
         .into_iter()
@@ -302,14 +286,7 @@ fn execute_vba_in_edit(
         if final_cell != active_cell || final_sel != selection_range {
             *cx.sel = Selection { active: final_cell, anchor: final_sel.start, ranges: vec![final_sel] };
         }
-        Ok(VbaRunOutcome {
-            messages,
-            input_prompts,
-            debug_output,
-            instructions,
-            screen_updating,
-            enable_events: next_enable_events,
-        })
+        Ok(VbaRunOutcome { messages, input_prompts, debug_output, instructions, screen_updating, enable_events: next_enable_events })
     });
     s.in_vba_event = prev_event;
     let outcome = outcome?;
@@ -383,10 +360,7 @@ fn find_worksheet_change_module(wb: &gridcraft_model::Workbook, program: &VbaPro
     let fallback = format!("Sheet{}", sheet_idx + 1);
     if !fallback.eq_ignore_ascii_case(&sh.name)
         && wb.sheet_index(&fallback).is_none()
-        && program
-            .modules
-            .iter()
-            .any(|m| m.kind == ModuleKind::Document && m.name.eq_ignore_ascii_case(&fallback))
+        && program.modules.iter().any(|m| m.kind == ModuleKind::Document && m.name.eq_ignore_ascii_case(&fallback))
         && program.has_module_proc(&fallback, "Worksheet_Change")
     {
         return Some(fallback);
@@ -426,8 +400,7 @@ pub(crate) fn maybe_fire_worksheet_change(s: &mut Session, sheet_idx: usize, tar
         let target_handle = host.range_handle(sheet_idx, target).map_err(|e| EngineError::Other(e.to_string()))?;
         {
             let mut vm = Vm::new(&program, &mut host, VmConfig::default()).map_err(|e| EngineError::Other(e.to_string()))?;
-            vm.call_module_sub(&module_name, "Worksheet_Change", &[Variant::Object(target_handle)])
-                .map_err(|e| EngineError::Other(e.to_string()))?;
+            vm.call_module_sub(&module_name, "Worksheet_Change", &[Variant::Object(target_handle)]).map_err(|e| EngineError::Other(e.to_string()))?;
         }
         let messages = host.take_messages();
         let next_enable_events = host.enable_events();

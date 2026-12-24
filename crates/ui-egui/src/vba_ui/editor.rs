@@ -129,9 +129,7 @@ pub fn open(app: &mut SheetApp, module: Option<&str>) {
     let doc_uid = doc.uid;
     let revision = doc.revision;
     let (trusted, modules, subs, functions) = load_inventory(app);
-    let selected = module
-        .and_then(|wanted| modules.iter().find(|m| m.name.eq_ignore_ascii_case(wanted)))
-        .or_else(|| modules.first());
+    let selected = module.and_then(|wanted| modules.iter().find(|m| m.name.eq_ignore_ascii_case(wanted))).or_else(|| modules.first());
     let selected_module = selected.map(|m| m.name.clone());
     let draft_source = selected.map(|m| m.source.clone()).unwrap_or_default();
     let selected_sub = selected_module
@@ -199,12 +197,7 @@ fn select_module(ed: &mut VbaEditorState, name: &str) {
         if !has_form_preview(&m.kind, &m.source) {
             ed.tab = VbaEditorTab::Code;
         }
-        ed.selected_sub = ed
-            .subs
-            .iter()
-            .find(|s| s.module.eq_ignore_ascii_case(&m.name))
-            .or_else(|| ed.subs.first())
-            .map(|s| s.name.clone());
+        ed.selected_sub = ed.subs.iter().find(|s| s.module.eq_ignore_ascii_case(&m.name)).or_else(|| ed.subs.first()).map(|s| s.name.clone());
     }
 }
 
@@ -327,25 +320,20 @@ fn draw_sidebar(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<Editor
     }
     ui.add_space(4.0);
     let mut picked_module: Option<String> = None;
-    egui::Frame::NONE
-        .fill(t.input_bg)
-        .stroke(Stroke::new(1.0, t.input_border))
-        .corner_radius(3.0)
-        .inner_margin(4.0)
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("vba_modules_scroll").max_height(mod_max_h).show(ui, |ui| {
-                if ed.modules.is_empty() {
-                    ui.label(RichText::new("No VBA modules yet.").italics().color(t.text_dim));
+    egui::Frame::NONE.fill(t.input_bg).stroke(Stroke::new(1.0, t.input_border)).corner_radius(3.0).inner_margin(4.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("vba_modules_scroll").max_height(mod_max_h).show(ui, |ui| {
+            if ed.modules.is_empty() {
+                ui.label(RichText::new("No VBA modules yet.").italics().color(t.text_dim));
+            }
+            for m in &ed.modules {
+                let selected = ed.selected_module.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&m.name));
+                let label = format!("{}  [{}]", m.name, module_kind_badge(&m.kind));
+                if ui.add(egui::Button::selectable(selected, label).min_size(vec2(194.0, 22.0))).clicked() {
+                    picked_module = Some(m.name.clone());
                 }
-                for m in &ed.modules {
-                    let selected = ed.selected_module.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&m.name));
-                    let label = format!("{}  [{}]", m.name, module_kind_badge(&m.kind));
-                    if ui.add(egui::Button::selectable(selected, label).min_size(vec2(194.0, 22.0))).clicked() {
-                        picked_module = Some(m.name.clone());
-                    }
-                }
-            });
+            }
         });
+    });
     if let Some(name) = picked_module {
         select_module(ed, &name);
     }
@@ -359,33 +347,28 @@ fn draw_new_module_form(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Optio
     let mut cancel = false;
     let mut create = false;
     ui.add_space(4.0);
-    egui::Frame::NONE
-        .fill(t.window)
-        .stroke(Stroke::new(1.0, t.input_border))
-        .corner_radius(3.0)
-        .inner_margin(6.0)
-        .show(ui, |ui| {
-            let lbl = ui.label(RichText::new("Module name:").font(theme::ui_font(12.0)));
-            ui.add(egui::TextEdit::singleline(&mut name).desired_width(185.0).id_salt("vba_new_mod_name")).labelled_by(lbl.id);
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                for (val, label) in [("standard", "Standard"), ("class", "Class"), ("form", "Form")] {
-                    if ui.selectable_label(kind == val, label).clicked() {
-                        kind = val.to_string();
-                    }
+    egui::Frame::NONE.fill(t.window).stroke(Stroke::new(1.0, t.input_border)).corner_radius(3.0).inner_margin(6.0).show(ui, |ui| {
+        let lbl = ui.label(RichText::new("Module name:").font(theme::ui_font(12.0)));
+        ui.add(egui::TextEdit::singleline(&mut name).desired_width(185.0).id_salt("vba_new_mod_name")).labelled_by(lbl.id);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            for (val, label) in [("standard", "Standard"), ("class", "Class"), ("form", "Form")] {
+                if ui.selectable_label(kind == val, label).clicked() {
+                    kind = val.to_string();
                 }
-            });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                let valid = !name.trim().is_empty();
-                if ui.add_enabled(valid, egui::Button::new("Create")).clicked() {
-                    create = true;
-                }
-                if ui.button("Cancel").clicked() {
-                    cancel = true;
-                }
-            });
+            }
         });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let valid = !name.trim().is_empty();
+            if ui.add_enabled(valid, egui::Button::new("Create")).clicked() {
+                create = true;
+            }
+            if ui.button("Cancel").clicked() {
+                cancel = true;
+            }
+        });
+    });
     if create {
         *action = Some(EditorAction::CreateModule { name: name.trim().to_string(), kind });
         ed.new_module = None;
@@ -406,30 +389,25 @@ fn draw_subs_section(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<E
         }
         None => ed.subs.clone(),
     };
-    egui::Frame::NONE
-        .fill(t.input_bg)
-        .stroke(Stroke::new(1.0, t.input_border))
-        .corner_radius(3.0)
-        .inner_margin(4.0)
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("vba_subs_scroll").max_height(max_h).show(ui, |ui| {
-                if mod_subs.is_empty() {
-                    ui.label(RichText::new("No public Subs found.").italics().color(t.text_dim));
+    egui::Frame::NONE.fill(t.input_bg).stroke(Stroke::new(1.0, t.input_border)).corner_radius(3.0).inner_margin(4.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("vba_subs_scroll").max_height(max_h).show(ui, |ui| {
+            if mod_subs.is_empty() {
+                ui.label(RichText::new("No public Subs found.").italics().color(t.text_dim));
+            }
+            for sub in &mod_subs {
+                let selected = ed.selected_sub.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&sub.name));
+                let label = format!("{}  ({})", sub.name, sub.module);
+                let resp = ui.add(egui::Button::selectable(selected, label).min_size(vec2(194.0, 22.0)));
+                if resp.clicked() {
+                    ed.selected_sub = Some(sub.name.clone());
                 }
-                for sub in &mod_subs {
-                    let selected = ed.selected_sub.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(&sub.name));
-                    let label = format!("{}  ({})", sub.name, sub.module);
-                    let resp = ui.add(egui::Button::selectable(selected, label).min_size(vec2(194.0, 22.0)));
-                    if resp.clicked() {
-                        ed.selected_sub = Some(sub.name.clone());
-                    }
-                    if resp.double_clicked() {
-                        ed.selected_sub = Some(sub.name.clone());
-                        *action = Some(EditorAction::RunSub(sub.name.clone()));
-                    }
+                if resp.double_clicked() {
+                    ed.selected_sub = Some(sub.name.clone());
+                    *action = Some(EditorAction::RunSub(sub.name.clone()));
                 }
-            });
+            }
         });
+    });
 
     if !ed.functions.is_empty() {
         ui.add_space(6.0);
@@ -444,37 +422,27 @@ fn draw_subs_section(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<E
 
 fn draw_right_pane(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<EditorAction>, body_h: f32, t: &Tokens) {
     let Some(mod_name) = ed.selected_module.clone() else {
-        egui::Frame::NONE
-            .fill(t.window)
-            .stroke(Stroke::new(1.0, t.ribbon_border))
-            .corner_radius(4.0)
-            .inner_margin(16.0)
-            .show(ui, |ui| {
-                ui.label(RichText::new("No VBA module selected.").strong().color(t.text));
-                ui.add_space(4.0);
-                ui.label(RichText::new("Use \"+ New Module\" to add a VBA module to this workbook.").color(t.text_dim));
-            });
+        egui::Frame::NONE.fill(t.window).stroke(Stroke::new(1.0, t.ribbon_border)).corner_radius(4.0).inner_margin(16.0).show(ui, |ui| {
+            ui.label(RichText::new("No VBA module selected.").strong().color(t.text));
+            ui.add_space(4.0);
+            ui.label(RichText::new("Use \"+ New Module\" to add a VBA module to this workbook.").color(t.text_dim));
+        });
         return;
     };
 
     match ed.tab {
         VbaEditorTab::Code => {
             let max_h = (body_h - 14.0).max(160.0);
-            egui::Frame::NONE
-                .fill(t.input_bg)
-                .stroke(Stroke::new(1.0, t.input_border))
-                .corner_radius(4.0)
-                .inner_margin(6.0)
-                .show(ui, |ui| {
-                    let mut options = FieldOptions::new(Lang::Vba);
-                    options.max_height = max_h;
-                    options.name = "VBA module source code";
-                    let out = code_field(ui, Id::unique("gridcraft.vba_code_editor").with(&mod_name), &mut ed.draft_source, &options);
-                    if out.response.changed() {
-                        ed.dirty = true;
-                        ed.status = Some("Unsaved changes".to_string());
-                    }
-                });
+            egui::Frame::NONE.fill(t.input_bg).stroke(Stroke::new(1.0, t.input_border)).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+                let mut options = FieldOptions::new(Lang::Vba);
+                options.max_height = max_h;
+                options.name = "VBA module source code";
+                let out = code_field(ui, Id::unique("gridcraft.vba_code_editor").with(&mod_name), &mut ed.draft_source, &options);
+                if out.response.changed() {
+                    ed.dirty = true;
+                    ed.status = Some("Unsaved changes".to_string());
+                }
+            });
         }
         VbaEditorTab::FormPreview => {
             let mut clicked_handler: Option<String> = None;
@@ -486,13 +454,7 @@ fn draw_right_pane(ui: &mut Ui, ed: &mut VbaEditorState, action: &mut Option<Edi
     }
 }
 
-fn draw_output_pane(
-    ui: &mut Ui,
-    lines: &VecDeque<String>,
-    last_run_summary: Option<&str>,
-    clear_output: &mut bool,
-    t: &Tokens,
-) {
+fn draw_output_pane(ui: &mut Ui, lines: &VecDeque<String>, last_run_summary: Option<&str>, clear_output: &mut bool, t: &Tokens) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("Output (Immediate)").strong().color(t.text));
         if let Some(summary) = last_run_summary {
@@ -511,30 +473,21 @@ fn draw_output_pane(
         });
     });
     ui.add_space(3.0);
-    egui::Frame::NONE
-        .fill(t.input_bg)
-        .stroke(Stroke::new(1.0, t.input_border))
-        .corner_radius(3.0)
-        .inner_margin(6.0)
-        .show(ui, |ui| {
+    egui::Frame::NONE.fill(t.input_bg).stroke(Stroke::new(1.0, t.input_border)).corner_radius(3.0).inner_margin(6.0).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        egui::ScrollArea::vertical().id_salt("vba_immediate_output_scroll").max_height(88.0).stick_to_bottom(true).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            egui::ScrollArea::vertical()
-                .id_salt("vba_immediate_output_scroll")
-                .max_height(88.0)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.set_min_height(56.0);
-                    if lines.is_empty() {
-                        ui.label(RichText::new("No Debug.Print output yet.").italics().color(t.text_dim));
-                    } else {
-                        let mono = FontId::new(12.0, FontFamily::Name(theme::MONO.into()));
-                        for line in lines {
-                            ui.label(RichText::new(line).font(mono.clone()).color(t.text));
-                        }
-                    }
-                });
+            ui.set_min_height(56.0);
+            if lines.is_empty() {
+                ui.label(RichText::new("No Debug.Print output yet.").italics().color(t.text_dim));
+            } else {
+                let mono = FontId::new(12.0, FontFamily::Name(theme::MONO.into()));
+                for line in lines {
+                    ui.label(RichText::new(line).font(mono.clone()).color(t.text));
+                }
+            }
         });
+    });
 }
 
 fn draw_footer(ui: &mut Ui, ed: &VbaEditorState, t: &Tokens) {
@@ -559,19 +512,17 @@ fn apply_action(app: &mut SheetApp, ed: &mut VbaEditorState, action: EditorActio
                 refresh_if_needed(app, ed, true);
             }
         }
-        EditorAction::SaveModule { name, kind, source } => {
-            match save_module_cmd(app, &name, &kind, &source) {
-                Ok(()) => {
-                    ed.dirty = false;
-                    ed.status = Some(format!("Saved {name}"));
-                    refresh_if_needed(app, ed, true);
-                }
-                Err(err) => {
-                    ed.status = Some(format!("Save failed: {err}"));
-                    app.message = Some(("Save VBA Module".into(), crate::clean_error(&err)));
-                }
+        EditorAction::SaveModule { name, kind, source } => match save_module_cmd(app, &name, &kind, &source) {
+            Ok(()) => {
+                ed.dirty = false;
+                ed.status = Some(format!("Saved {name}"));
+                refresh_if_needed(app, ed, true);
             }
-        }
+            Err(err) => {
+                ed.status = Some(format!("Save failed: {err}"));
+                app.message = Some(("Save VBA Module".into(), crate::clean_error(&err)));
+            }
+        },
         EditorAction::CreateModule { name, kind } => {
             let source = starter_source(&name, &kind);
             match save_module_cmd(app, &name, &kind, &source) {

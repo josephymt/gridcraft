@@ -24,11 +24,7 @@ fn vba_harness(modules: Vec<VbaModule>, trust: MacroTrust) -> Harness {
 }
 
 fn cell_value(h: &Harness, a1: &str) -> Value {
-    h.state()
-        .session
-        .active()
-        .and_then(|d| d.wb.active().map(|s| s.value(CellRef::parse(a1).unwrap_or_default())))
-        .unwrap_or_default()
+    h.state().session.active().and_then(|d| d.wb.active().map(|s| s.value(CellRef::parse(a1).unwrap_or_default()))).unwrap_or_default()
 }
 
 fn std_module(name: &str, source: &str) -> VbaModule {
@@ -218,14 +214,8 @@ fn vba_inputbox_modal_collects_user_input_and_reruns_sub() {
 fn vba_editor_immediate_output_pane_displays_debug_output_and_clears() {
     let mut h = vba_harness(
         vec![
-            doc_module(
-                "ThisWorkbook",
-                "Public Sub Workbook_Open()\n    Debug.Print \"startup ok\"\nEnd Sub\n",
-            ),
-            std_module(
-                "Module1",
-                "Public Sub Trace()\n    Range(\"A1\").Value = 1\n    Debug.Print \"A1 = 1\"\nEnd Sub\n",
-            ),
+            doc_module("ThisWorkbook", "Public Sub Workbook_Open()\n    Debug.Print \"startup ok\"\nEnd Sub\n"),
+            std_module("Module1", "Public Sub Trace()\n    Range(\"A1\").Value = 1\n    Debug.Print \"A1 = 1\"\nEnd Sub\n"),
         ],
         MacroTrust::Untrusted,
     );
@@ -296,10 +286,8 @@ fn vba_editor_document_modules_hide_form_preview_and_rich_userform_renders() {
         "    Range(\"E1\").Value = \"filtered\"\n",
         "End Sub\n",
     );
-    let mut h = vba_harness(
-        vec![doc_module("ThisWorkbook", this_wb), doc_module("Sheet1", sheet1), doc_module("frmFilter", form_src)],
-        MacroTrust::Trusted,
-    );
+    let mut h =
+        vba_harness(vec![doc_module("ThisWorkbook", this_wb), doc_module("Sheet1", sheet1), doc_module("frmFilter", form_src)], MacroTrust::Trusted);
 
     gridcraft_ui_egui::vba_ui::open_editor(h.state_mut());
     h.run_steps(4);
@@ -338,4 +326,3 @@ fn vba_editor_document_modules_hide_form_preview_and_rich_userform_renders() {
     let picked = h.state().vba.editor.as_ref().and_then(|ed| ed.form_values.texts.get("lstRegion")).map(String::as_str);
     assert_eq!(picked, Some("West"));
 }
-

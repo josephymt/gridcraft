@@ -185,7 +185,7 @@ fn tree() -> Vec<(&'static str, Vec<Entry>)> {
                 ("Agent Control (MCP)…", "dialog:agents", None),
                 ("Contributors…", "dialog:about:Contributors", None),
                 ("GridCraft+ on GitHub", "url:https://github.com/josephymt/gridcraft", None),
-                ("Join the ArtCraft Discord…", "url:https://discord.gg/artcraft", None),
+                ("VBA & Macro Guide…", "url:https://github.com/josephymt/gridcraft/blob/main/docs/vba.md", None),
             ],
         ),
     ]

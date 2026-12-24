@@ -44,10 +44,7 @@ impl VbaArray {
     pub fn with_bounds(bounds: Vec<(i64, i64)>, data: Vec<Variant>) -> Result<Self, VbaError> {
         let total = total_len(&bounds)?;
         if total != data.len() {
-            return Err(VbaError::Runtime {
-                number: 9,
-                message: format!("array data length {} does not match bounds total {total}", data.len()),
-            });
+            return Err(VbaError::Runtime { number: 9, message: format!("array data length {} does not match bounds total {total}", data.len()) });
         }
         Ok(Self { bounds, data })
     }
@@ -111,9 +108,7 @@ fn total_len(bounds: &[(i64, i64)]) -> Result<usize, VbaError> {
         } else {
             usize::try_from(hi - lo + 1).map_err(|_| VbaError::Runtime { number: 9, message: "array bound overflow".into() })?
         };
-        total = total
-            .checked_mul(count)
-            .ok_or_else(|| VbaError::Runtime { number: 9, message: "array size overflow".into() })?;
+        total = total.checked_mul(count).ok_or_else(|| VbaError::Runtime { number: 9, message: "array size overflow".into() })?;
     }
     Ok(total)
 }

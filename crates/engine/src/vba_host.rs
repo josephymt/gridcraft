@@ -306,9 +306,7 @@ impl<'w> EngineVbaHost<'w> {
             if range.is_single() {
                 sh.cell(range.start).is_some_and(|c| c.formula.is_some()) || sh.spill.contains_key(&range.start)
             } else {
-                sh.used_range()
-                    .and_then(|u| range.intersection(&u))
-                    .is_some_and(|r| sh.cells.iter_range(r).any(|(_, c)| c.formula.is_some()))
+                sh.used_range().and_then(|u| range.intersection(&u)).is_some_and(|r| sh.cells.iter_range(r).any(|(_, c)| c.formula.is_some()))
             }
         });
         if has_formula {
@@ -548,14 +546,7 @@ impl<'w> EngineVbaHost<'w> {
         }
     }
 
-    fn set_worksheet_prop(
-        &mut self,
-        handle: ObjectHandle,
-        sheet_uid: u64,
-        member: &str,
-        args: &[Variant],
-        value: Variant,
-    ) -> Result<(), VbaError> {
+    fn set_worksheet_prop(&mut self, handle: ObjectHandle, sheet_uid: u64, member: &str, args: &[Variant], value: Variant) -> Result<(), VbaError> {
         let si = self.sheet_index_for_uid(sheet_uid)?;
         match member {
             "name" => {
@@ -780,9 +771,9 @@ impl VbaHost for EngineVbaHost<'_> {
             HostObj::Workbook if lower == "activate" => Ok(Variant::Empty),
             HostObj::Worksheets => self.call_worksheets_method(&lower, args),
             HostObj::Worksheet(uid) => self.call_worksheet_method(uid, &lower),
-            HostObj::Range { sheet_uid, range }
-            | HostObj::RangeRows { sheet_uid, range }
-            | HostObj::RangeCols { sheet_uid, range } => self.call_range_method(sheet_uid, range, &lower, args),
+            HostObj::Range { sheet_uid, range } | HostObj::RangeRows { sheet_uid, range } | HostObj::RangeCols { sheet_uid, range } => {
+                self.call_range_method(sheet_uid, range, &lower, args)
+            }
             _ => Err(VbaError::HostUnsupported(format!("method `{member}` not supported"))),
         }
     }

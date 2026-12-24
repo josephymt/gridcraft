@@ -34,10 +34,9 @@ pub struct UserFormControl {
 impl UserFormControl {
     fn new(kind: UserFormControlKind, name: String) -> Self {
         let default_caption = match kind {
-            UserFormControlKind::Label
-            | UserFormControlKind::CommandButton
-            | UserFormControlKind::CheckBox
-            | UserFormControlKind::Frame => name.clone(),
+            UserFormControlKind::Label | UserFormControlKind::CommandButton | UserFormControlKind::CheckBox | UserFormControlKind::Frame => {
+                name.clone()
+            }
             UserFormControlKind::TextBox | UserFormControlKind::ComboBox | UserFormControlKind::ListBox => String::new(),
         };
         Self { kind, name, caption: default_caption, text: String::new(), checked: false, left: 0.0, top: 0.0, width: 120.0, height: 24.0 }

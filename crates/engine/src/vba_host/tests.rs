@@ -453,10 +453,7 @@ Public Sub EnableEventsAgain()
     Application.EnableEvents = True
 End Sub
 "#;
-    let mut s = session_with_modules(
-        vec![doc_module("Sheet1", sheet_src), std_module("Mod1", helper_src)],
-        MacroTrust::Untrusted,
-    );
+    let mut s = session_with_modules(vec![doc_module("Sheet1", sheet_src), std_module("Mod1", helper_src)], MacroTrust::Untrusted);
 
     // Untrusted -> Worksheet_Change must NOT run
     s.execute("cell.set", json!({"cell": "A1", "input": "10"}))?;
@@ -939,4 +936,3 @@ End Sub
     assert_eq!(ran["debugOutput"], json!(["hello", "n=42"]));
     Ok(())
 }
-

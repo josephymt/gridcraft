@@ -6,56 +6,186 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
-      version:
-        description: "Optional version override (e.g. 0.20.0-plus.1; empty uses Cargo.toml)"
+      platforms:
+        description: "Platforms to build and release"
+        required: false
+        type: choice
+        options:
+          - all
+          - windows-only
+          - macos-only
+        default: all
+      windows_arch:
+        description: "Windows architectures"
+        required: false
+        type: choice
+        options:
+          - x64
+          - x64-and-arm64
+        default: x64
+      macos_arch:
+        description: "macOS architecture (aarch64 is fastest; universal splits compile across two jobs)"
+        required: false
+        type: choice
+        options:
+          - aarch64
+          - x86_64
+          - universal
+        default: aarch64
+      macos_runner:
+        description: "GitHub Actions runner label for macOS jobs"
+        required: false
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15-xlarge
+          - macos-26-xlarge
+        default: macos-26
+      release_tag:
+        description: "Target release tag (e.g. v0.20.0-plus.1; empty uses pushed tag ref)"
         required: false
         type: string
         default: ""
+      version:
+        description: "Optional version override (e.g. 0.20.0-plus.1; empty derives from tag or Cargo.toml)"
+        required: false
+        type: string
+        default: ""
+      publish:
+        description: "Publish release instead of leaving it as a draft"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: gridcraft-plus-release-${{ github.ref }}
+  group: gridcraft-plus-release-${{ github.ref }}-${{ inputs.platforms || 'all' }}-${{ inputs.release_tag || github.run_id }}
   cancel-in-progress: false
 
+env:
+  CRAFT_FONTS_REF: 37827adc41fd165f9a9234ac40f94dbad353aa69
+
 jobs:
+  meta:
+    name: Resolve release matrix
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      run_windows: ${{ steps.resolve.outputs.run_windows }}
+      run_macos: ${{ steps.resolve.outputs.run_macos }}
+      windows_matrix: ${{ steps.resolve.outputs.windows_matrix }}
+      macos_arch: ${{ steps.resolve.outputs.macos_arch }}
+      macos_runner: ${{ steps.resolve.outputs.macos_runner }}
+      macos_split: ${{ steps.resolve.outputs.macos_split }}
+      publish: ${{ steps.resolve.outputs.publish }}
+    steps:
+      - name: Resolve inputs and defaults
+        id: resolve
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          INPUT_WINDOWS_ARCH: ${{ inputs.windows_arch }}
+          INPUT_MACOS_ARCH: ${{ inputs.macos_arch }}
+          INPUT_MACOS_RUNNER: ${{ inputs.macos_runner }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_RELEASE_TAG//[[:space:]]/}"
+          if [[ -z "$tag" && "$REF_TYPE" == "tag" ]]; then
+            tag="$REF_NAME"
+          fi
+
+          ver="${INPUT_VERSION//[[:space:]]/}"
+          ver="${ver#v}"
+          if [[ -z "$ver" && -n "$tag" ]]; then
+            ver="${tag#v}"
+          fi
+
+          platforms="${INPUT_PLATFORMS:-all}"
+          run_windows="false"
+          run_macos="false"
+          if [[ "$platforms" == "all" || "$platforms" == "windows-only" ]]; then
+            run_windows="true"
+          fi
+          if [[ "$platforms" == "all" || "$platforms" == "macos-only" ]]; then
+            run_macos="true"
+          fi
+
+          win_arch="${INPUT_WINDOWS_ARCH:-x64}"
+          if [[ "$win_arch" == "x64-and-arm64" ]]; then
+            windows_matrix='[{"arch":"x64","target":"x86_64-pc-windows-msvc","runner":"windows-latest"},{"arch":"arm64","target":"aarch64-pc-windows-msvc","runner":"windows-11-arm"}]'
+          else
+            windows_matrix='[{"arch":"x64","target":"x86_64-pc-windows-msvc","runner":"windows-latest"}]'
+          fi
+
+          macos_arch="${INPUT_MACOS_ARCH:-aarch64}"
+          macos_runner="${INPUT_MACOS_RUNNER:-macos-26}"
+          macos_split="false"
+          if [[ "$macos_arch" == "universal" ]]; then
+            macos_split="true"
+          fi
+
+          publish="false"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_PUBLISH" == "true" ]]; then
+            publish="true"
+          fi
+
+          {
+            echo "tag=$tag"
+            echo "version=$ver"
+            echo "run_windows=$run_windows"
+            echo "run_macos=$run_macos"
+            echo "windows_matrix=$windows_matrix"
+            echo "macos_arch=$macos_arch"
+            echo "macos_runner=$macos_runner"
+            echo "macos_split=$macos_split"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
   windows:
     name: Windows (${{ matrix.arch }})
-    runs-on: windows-latest
+    needs: [meta]
+    if: needs.meta.outputs.run_windows == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64]
+        include: ${{ fromJSON(needs.meta.outputs.windows_matrix) }}
+    env:
+      CARGO_INCREMENTAL: "0"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
-      - name: Resolve build version and Rust target
-        id: meta
-        shell: pwsh
-        run: |
-          $target = switch ('${{ matrix.arch }}') {
-            'x64'   { 'x86_64-pc-windows-msvc' }
-            'arm64' { 'aarch64-pc-windows-msvc' }
-            'x86'   { 'i686-pc-windows-msvc' }
-            default { throw "Unsupported arch: ${{ matrix.arch }}" }
-          }
-          "target=$target" >> $env:GITHUB_OUTPUT
-
-          $ver = ('${{ inputs.version }}'.Trim()) -replace '^v', ''
-          if (-not $ver -and '${{ github.ref_type }}' -eq 'tag') {
-            $ver = '${{ github.ref_name }}' -replace '^v', ''
-          }
-          "version=$ver" >> $env:GITHUB_OUTPUT
+      - name: Checkout craft-fonts
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ steps.meta.outputs.target }}
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-${{ matrix.arch }}
 
       - name: Install WiX v5
         shell: pwsh
@@ -66,8 +196,10 @@ jobs:
       - name: Build and package Windows MSI & portable ZIP
         shell: pwsh
         env:
-          GRIDCRAFT_VERSION: ${{ steps.meta.outputs.version }}
+          GRIDCRAFT_VERSION: ${{ needs.meta.outputs.version }}
           GRIDCRAFT_BUILD_SHA: ${{ github.sha }}
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
           WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
@@ -87,32 +219,113 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
 
-  macos:
-    name: macOS (universal)
-    runs-on: macos-26
+  macos-compile:
+    name: macOS compile (${{ matrix.target }})
+    needs: [meta]
+    if: needs.meta.outputs.run_macos == 'true' && needs.meta.outputs.macos_split == 'true'
+    runs-on: ${{ needs.meta.outputs.macos_runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    env:
+      CARGO_INCREMENTAL: "0"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
-      - name: Resolve build version
-        id: meta
-        shell: bash
-        run: |
-          ver="${{ inputs.version }}"
-          ver="${ver#v}"
-          if [[ -z "$ver" && "${{ github.ref_type }}" == "tag" ]]; then
-            ref_name="${{ github.ref_name }}"
-            ver="${ref_name#v}"
-          fi
-          echo "version=$ver" >> "$GITHUB_OUTPUT"
+      - name: Checkout craft-fonts
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+          persist-credentials: false
 
-      - name: Install Rust toolchain (Apple Silicon + Intel)
+      - name: Install Rust toolchain (${{ matrix.target }})
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.target }}
+
+      - name: Build macOS release binaries
+        shell: bash
+        env:
+          GRIDCRAFT_VERSION: ${{ needs.meta.outputs.version }}
+          GRIDCRAFT_BUILD_SHA: ${{ github.sha }}
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+        run: |
+          cargo build --release --locked -p gridcraft -p gridcraft-cli --target "${{ matrix.target }}"
+
+      - name: Upload compiled macOS binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-bin-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/gridcraft
+            target/${{ matrix.target }}/release/gridcraft-cli
+          if-no-files-found: error
+
+  macos-package:
+    name: macOS package (${{ needs.meta.outputs.macos_arch }})
+    needs: [meta, macos-compile]
+    if: always() && needs.meta.outputs.run_macos == 'true' && (needs.macos-compile.result == 'success' || needs.macos-compile.result == 'skipped')
+    runs-on: ${{ needs.meta.outputs.macos_runner }}
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Checkout craft-fonts
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+          persist-credentials: false
+
+      - name: Install Rust toolchain (single-arch build)
+        if: needs.meta.outputs.macos_split == 'false'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ needs.meta.outputs.macos_arch == 'aarch64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
+
+      - name: Cache Cargo artifacts (single-arch build)
+        if: needs.meta.outputs.macos_split == 'false'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ needs.meta.outputs.macos_arch }}
+
+      - name: Download prebuilt Apple Silicon binaries
+        if: needs.meta.outputs.macos_split == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-bin-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release
+
+      - name: Download prebuilt Intel binaries
+        if: needs.meta.outputs.macos_split == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-bin-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release
+
+      - name: Mark downloaded binaries executable
+        if: needs.meta.outputs.macos_split == 'true'
+        shell: bash
+        run: |
+          chmod +x target/aarch64-apple-darwin/release/gridcraft target/aarch64-apple-darwin/release/gridcraft-cli
+          chmod +x target/x86_64-apple-darwin/release/gridcraft target/x86_64-apple-darwin/release/gridcraft-cli
 
       - name: Import Apple signing certificate (optional)
         shell: bash
@@ -123,16 +336,24 @@ jobs:
         run: |
           packaging/macos/import-cert.sh
 
-      - name: Build and package macOS universal DMG & CLI ZIP
+      - name: Package macOS DMG & CLI ZIP
         shell: bash
         env:
-          GRIDCRAFT_VERSION: ${{ steps.meta.outputs.version }}
+          GRIDCRAFT_VERSION: ${{ needs.meta.outputs.version }}
           GRIDCRAFT_BUILD_SHA: ${{ github.sha }}
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MACOS_ARCH: ${{ needs.meta.outputs.macos_arch }}
+          MACOS_SPLIT: ${{ needs.meta.outputs.macos_split }}
         run: |
-          packaging/macos/package.sh --arch universal
+          if [[ "$MACOS_SPLIT" == "true" ]]; then
+            packaging/macos/package.sh --arch "$MACOS_ARCH" --skip-build
+          else
+            packaging/macos/package.sh --arch "$MACOS_ARCH"
+          fi
 
       - name: Remove temporary keychain
         if: always() && env.MACOS_KEYCHAIN != ''
@@ -144,50 +365,132 @@ jobs:
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: macos-universal
+          name: macos-${{ needs.meta.outputs.macos_arch }}
           path: dist/release/*
           if-no-files-found: error
 
-  release:
-    name: Draft GitHub Release
-    needs: [windows, macos]
-    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.windows.result == 'success' || needs.macos.result == 'success')
+  release-windows:
+    name: Upload Windows to GitHub Release
+    needs: [meta, windows]
+    if: needs.meta.outputs.tag != '' && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: gridcraft-plus-release-upload-${{ needs.meta.outputs.tag }}
+      cancel-in-progress: false
     steps:
-      - name: Download release artifacts
+      - name: Download Windows release artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: windows-*
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
-        shell: bash
-        run: |
-          cd release-assets
-          ls -lh
-          sha256sum -- * > ../SHA256SUMS.txt
-          mv ../SHA256SUMS.txt ./SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Create or update draft GitHub Release
+      - name: Update checksums and release assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          WINDOWS_RESULT: ${{ needs.windows.result }}
-          MACOS_RESULT: ${{ needs.macos.result }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          PUBLISH: ${{ needs.meta.outputs.publish }}
+          REPO: ${{ github.repository }}
         run: |
-          if [[ "$WINDOWS_RESULT" != "success" || "$MACOS_RESULT" != "success" ]]; then
-            echo "::warning::Draft release is partial (windows=$WINDOWS_RESULT, macos=$MACOS_RESULT); attach missing platform artifacts later."
+          set -euo pipefail
+          cd release-assets
+          ls -lh
+          sha256sum -- * > ../SHA256SUMS-windows.txt
+
+          exists=0
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            exists=1
+            gh release download "$TAG" --repo "$REPO" --pattern "SHA256SUMS.txt" --dir .. --clobber || true
           fi
-          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber --repo "${{ github.repository }}"
+
+          : > ../SHA256SUMS.merged
+          if [[ -f ../SHA256SUMS.txt ]]; then
+            cp ../SHA256SUMS.txt ../SHA256SUMS.merged
+          fi
+          for f in *; do
+            grep -v "  ${f}$" ../SHA256SUMS.merged > ../SHA256SUMS.tmp || true
+            mv ../SHA256SUMS.tmp ../SHA256SUMS.merged
+          done
+          cat ../SHA256SUMS-windows.txt >> ../SHA256SUMS.merged
+          LC_ALL=C sort -k2 ../SHA256SUMS.merged > ./SHA256SUMS.txt
+          cp ../SHA256SUMS-windows.txt ./SHA256SUMS-windows.txt
+          cat ./SHA256SUMS.txt
+
+          if [[ "$exists" == "1" ]]; then
+            gh release upload "$TAG" ./* --clobber --repo "$REPO"
+            if [[ "$PUBLISH" == "true" ]]; then
+              gh release edit "$TAG" --draft=false --title "GridCraft+ $TAG" --repo "$REPO"
+            fi
           else
-            gh release create "$TAG" release-assets/* \
-              --repo "${{ github.repository }}" \
-              --draft \
-              --title "GridCraft+ $TAG" \
-              --generate-notes
+            args=(--repo "$REPO" --title "GridCraft+ $TAG" --generate-notes)
+            if [[ "$PUBLISH" != "true" ]]; then
+              args+=(--draft)
+            fi
+            gh release create "$TAG" ./* "${args[@]}"
+          fi
+
+  release-macos:
+    name: Upload macOS to GitHub Release
+    needs: [meta, macos-package]
+    if: needs.meta.outputs.tag != '' && needs.macos-package.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: gridcraft-plus-release-upload-${{ needs.meta.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Download macOS release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Update checksums and release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          PUBLISH: ${{ needs.meta.outputs.publish }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          ls -lh
+          sha256sum -- * > ../SHA256SUMS-macos.txt
+
+          exists=0
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            exists=1
+            gh release download "$TAG" --repo "$REPO" --pattern "SHA256SUMS.txt" --dir .. --clobber || true
+          fi
+
+          : > ../SHA256SUMS.merged
+          if [[ -f ../SHA256SUMS.txt ]]; then
+            cp ../SHA256SUMS.txt ../SHA256SUMS.merged
+          fi
+          for f in *; do
+            grep -v "  ${f}$" ../SHA256SUMS.merged > ../SHA256SUMS.tmp || true
+            mv ../SHA256SUMS.tmp ../SHA256SUMS.merged
+          done
+          cat ../SHA256SUMS-macos.txt >> ../SHA256SUMS.merged
+          LC_ALL=C sort -k2 ../SHA256SUMS.merged > ./SHA256SUMS.txt
+          cp ../SHA256SUMS-macos.txt ./SHA256SUMS-macos.txt
+          cat ./SHA256SUMS.txt
+
+          if [[ "$exists" == "1" ]]; then
+            gh release upload "$TAG" ./* --clobber --repo "$REPO"
+            if [[ "$PUBLISH" == "true" ]]; then
+              gh release edit "$TAG" --draft=false --title "GridCraft+ $TAG" --repo "$REPO"
+            fi
+          else
+            args=(--repo "$REPO" --title "GridCraft+ $TAG" --generate-notes)
+            if [[ "$PUBLISH" != "true" ]]; then
+              args+=(--draft)
+            fi
+            gh release create "$TAG" ./* "${args[@]}"
           fi

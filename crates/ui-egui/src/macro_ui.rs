@@ -400,14 +400,7 @@ pub fn entries(app: &SheetApp, d: &Dialog) -> (Vec<Entry>, bool) {
         }
         for sub in vba_data.subs {
             let desc = if sub.module.is_empty() { "VBA macro".to_string() } else { format!("VBA macro in module {}", sub.module) };
-            out.push(Entry {
-                name: sub.name,
-                kind: Kind::Vba,
-                description: desc,
-                shortcut: None,
-                steps: 0,
-                module: Some(sub.module),
-            });
+            out.push(Entry { name: sub.name, kind: Kind::Vba, description: desc, shortcut: None, steps: 0, module: Some(sub.module) });
         }
     }
     (out, vba)
@@ -509,15 +502,7 @@ fn untrusted_scripts_banner(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog) {
     ui.add_space(6.0);
 }
 
-fn macros_list_column(
-    app: &mut SheetApp,
-    ui: &mut Ui,
-    list: &[Entry],
-    name: &mut String,
-    kind: &mut Kind,
-    open: &mut bool,
-    t: &Tokens,
-) {
+fn macros_list_column(app: &mut SheetApp, ui: &mut Ui, list: &[Entry], name: &mut String, kind: &mut Kind, open: &mut bool, t: &Tokens) {
     ui.vertical(|ui| {
         ui.set_width(330.0);
         let label = ui.label("Macro name:");
@@ -547,15 +532,7 @@ fn macros_list_column(
     });
 }
 
-fn macros_buttons_column(
-    app: &mut SheetApp,
-    ui: &mut Ui,
-    d: &mut Dialog,
-    open: &mut bool,
-    list: &[Entry],
-    name: &str,
-    kind: Kind,
-) {
+fn macros_buttons_column(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut bool, list: &[Entry], name: &str, kind: Kind) {
     ui.vertical(|ui| {
         ui.add_space(18.0);
         let w = vec2(100.0, 24.0);
@@ -637,20 +614,11 @@ fn vba_dialog_footer(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
     ui.label(egui::RichText::new(status).color(t.text_dim));
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if !vba_trusted
-            && ui
-                .button("Enable Macros")
-                .on_hover_text("Enable VBA macros for this workbook in this session")
-                .clicked()
-        {
+        if !vba_trusted && ui.button("Enable Macros").on_hover_text("Enable VBA macros for this workbook in this session").clicked() {
             crate::vba_ui::enable_macros(app);
             refresh_dialog_lists(app, d);
         }
-        if ui
-            .button("View / Edit VBA…")
-            .on_hover_text("Open the VBA module viewer and editor")
-            .clicked()
-        {
+        if ui.button("View / Edit VBA…").on_hover_text("Open the VBA module viewer and editor").clicked() {
             *open = false;
             crate::vba_ui::open_editor(app);
         }

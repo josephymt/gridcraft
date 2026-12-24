@@ -1,8 +1,8 @@
 //! Recursive-descent parser for VBA modules, procedures, statements, and expressions.
 
 use crate::ast::{
-    BinaryOp, CallArg, CaseArm, ConstDecl, EnumDecl, EnumMemberDecl, ErrorAction, ExitKind, Expr, ParamDecl, ParsedModule, PassMode,
-    PrintItem, PrintSep, ProcDecl, ProcKind, ResumeTarget, Stmt, UnaryOp, VarDecl, Visibility,
+    BinaryOp, CallArg, CaseArm, ConstDecl, EnumDecl, EnumMemberDecl, ErrorAction, ExitKind, Expr, ParamDecl, ParsedModule, PassMode, PrintItem,
+    PrintSep, ProcDecl, ProcKind, ResumeTarget, Stmt, UnaryOp, VarDecl, Visibility,
 };
 use crate::error::VbaError;
 use crate::lexer::{Keyword, Span, Token, TokenKind, tokenize};
@@ -102,11 +102,7 @@ impl Parser {
     }
 
     fn expect_kw(&mut self, kw: Keyword) -> Result<(), VbaError> {
-        if self.eat_kw(kw) {
-            Ok(())
-        } else {
-            Err(self.err(format!("expected `{kw:?}`, found {:?}", self.peek().kind)))
-        }
+        if self.eat_kw(kw) { Ok(()) } else { Err(self.err(format!("expected `{kw:?}`, found {:?}", self.peek().kind))) }
     }
 
     fn expect_ident(&mut self) -> Result<String, VbaError> {
@@ -140,14 +136,8 @@ impl Parser {
     }
 
     fn parse_module(&mut self) -> Result<ParsedModule, VbaError> {
-        let mut module = ParsedModule {
-            option_base: 0,
-            option_explicit: false,
-            vars: Vec::new(),
-            consts: Vec::new(),
-            enums: Vec::new(),
-            procs: Vec::new(),
-        };
+        let mut module =
+            ParsedModule { option_base: 0, option_explicit: false, vars: Vec::new(), consts: Vec::new(), enums: Vec::new(), procs: Vec::new() };
         loop {
             self.skip_seps();
             if self.at_eof() {
@@ -229,9 +219,7 @@ impl Parser {
             if self.at_eof() {
                 return Err(self.err("unterminated Enum block"));
             }
-            if self.at_kw(Keyword::End)
-                && self.peek_at(1).is_some_and(|t| matches!(&t.kind, TokenKind::Ident(s) if s.eq_ignore_ascii_case("enum")))
-            {
+            if self.at_kw(Keyword::End) && self.peek_at(1).is_some_and(|t| matches!(&t.kind, TokenKind::Ident(s) if s.eq_ignore_ascii_case("enum"))) {
                 self.bump();
                 self.bump();
                 self.expect_seps()?;
@@ -350,11 +338,7 @@ impl Parser {
         let mut out = Vec::new();
         loop {
             let name = self.expect_ident()?;
-            let (bounds, is_dynamic_array) = if self.peek().kind == TokenKind::LParen {
-                self.parse_array_bounds()?
-            } else {
-                (None, false)
-            };
+            let (bounds, is_dynamic_array) = if self.peek().kind == TokenKind::LParen { self.parse_array_bounds()? } else { (None, false) };
             let (is_new, type_name) = if self.eat_kw(Keyword::As) {
                 let is_new = self.eat_kw(Keyword::New);
                 (is_new, Some(self.parse_type_name()?))
@@ -1007,11 +991,7 @@ impl Parser {
     }
 
     fn parse_not(&mut self) -> Result<Expr, VbaError> {
-        if self.eat_kw(Keyword::Not) {
-            Ok(Expr::Unary { op: UnaryOp::Not, expr: Box::new(self.parse_not()?) })
-        } else {
-            self.parse_cmp()
-        }
+        if self.eat_kw(Keyword::Not) { Ok(Expr::Unary { op: UnaryOp::Not, expr: Box::new(self.parse_not()?) }) } else { self.parse_cmp() }
     }
 
     fn parse_cmp(&mut self) -> Result<Expr, VbaError> {

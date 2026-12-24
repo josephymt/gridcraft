@@ -96,12 +96,7 @@ impl VbaProject {
                 existing.stream_name = existing.name.clone();
             }
         } else {
-            modules.push(VbaModule {
-                name: trimmed.to_string(),
-                stream_name: trimmed.to_string(),
-                kind,
-                source: normalized_source,
-            });
+            modules.push(VbaModule { name: trimmed.to_string(), stream_name: trimmed.to_string(), kind, source: normalized_source });
         }
         let raw_bin = build_ovba_project_bin_from_modules(&modules)?;
         Ok(Self { raw_bin, modules })
@@ -482,25 +477,16 @@ pub fn extract_ovba_modules(raw_bin: &[u8]) -> Result<Vec<VbaModule>, VbaError> 
     let mut modules = Vec::with_capacity(dir.modules.len());
     for entry in dir.modules {
         let stream_key = if entry.stream_name.is_empty() { entry.name.clone() } else { entry.stream_name };
-        let path = find_vba_stream_path(&cf, &stream_key)
-            .ok_or_else(|| VbaError::InvalidOvba(format!("missing VBA module stream `{stream_key}`")))?;
+        let path =
+            find_vba_stream_path(&cf, &stream_key).ok_or_else(|| VbaError::InvalidOvba(format!("missing VBA module stream `{stream_key}`")))?;
         let raw_stream = read_cfb_stream(&mut cf, &path)?;
         let offset = usize::try_from(entry.text_offset).map_err(|_| VbaError::InvalidOvba("module TextOffset overflow".into()))?;
         if offset > raw_stream.len() {
-            return Err(VbaError::InvalidOvba(format!(
-                "module `{}` TextOffset {offset} exceeds stream length {}",
-                entry.name,
-                raw_stream.len()
-            )));
+            return Err(VbaError::InvalidOvba(format!("module `{}` TextOffset {offset} exceeds stream length {}", entry.name, raw_stream.len())));
         }
         let source_bytes = decompress_ovba(&raw_stream[offset..])?;
         let source = decode_vba_source(&source_bytes, dir.codepage);
-        modules.push(VbaModule {
-            name: entry.name,
-            stream_name: stream_key,
-            kind: entry.kind,
-            source,
-        });
+        modules.push(VbaModule { name: entry.name, stream_name: stream_key, kind: entry.kind, source });
     }
     Ok(modules)
 }
@@ -648,11 +634,7 @@ fn decode_mbcs(bytes: &[u8], codepage: u16) -> String {
     if let Some(enc) = encoding_for_codepage(codepage) {
         return enc.decode_without_bom_handling(bytes).0.into_owned();
     }
-    if let Ok(s) = std::str::from_utf8(bytes) {
-        s.to_string()
-    } else {
-        encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0.into_owned()
-    }
+    if let Ok(s) = std::str::from_utf8(bytes) { s.to_string() } else { encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0.into_owned() }
 }
 
 fn decode_vba_source(bytes: &[u8], codepage: u16) -> String {
@@ -669,8 +651,8 @@ mod tests {
     fn decompress_ms_ovba_spec_no_compression_and_rle_examples() -> Result<(), Box<dyn std::error::Error>> {
         // [MS-OVBA] §3.2.1 example: "abcdefghijklmnopqrstuv." -> raw literal encoding
         let spec_no_comp = [
-            0x01, 0x19, 0xB0, 0x00, b'a', b'b', b'c', b'd', b'e', b'f', b'g', b'h', 0x00, b'i', b'j', b'k', b'l', b'm', b'n', b'o', b'p', 0x00,
-            b'q', b'r', b's', b't', b'u', b'v', b'.',
+            0x01, 0x19, 0xB0, 0x00, b'a', b'b', b'c', b'd', b'e', b'f', b'g', b'h', 0x00, b'i', b'j', b'k', b'l', b'm', b'n', b'o', b'p', 0x00, b'q',
+            b'r', b's', b't', b'u', b'v', b'.',
         ];
         assert_eq!(decompress_ovba(&spec_no_comp)?, b"abcdefghijklmnopqrstuv.");
 
@@ -729,12 +711,7 @@ mod tests {
     fn parses_dir_stream_with_document_module_and_win1252() -> Result<(), Box<dyn std::error::Error>> {
         let src = "Option Explicit\r\n' Café\r\nPrivate Sub Worksheet_Activate()\r\nEnd Sub\r\n";
         let compressed_src = compress_ovba(
-            &[
-                b"Option Explicit\r\n' Caf".as_slice(),
-                &[0xE9],
-                b"\r\nPrivate Sub Worksheet_Activate()\r\nEnd Sub\r\n".as_slice(),
-            ]
-            .concat(),
+            &[b"Option Explicit\r\n' Caf".as_slice(), &[0xE9], b"\r\nPrivate Sub Worksheet_Activate()\r\nEnd Sub\r\n".as_slice()].concat(),
         );
 
         let mut d = Vec::new();

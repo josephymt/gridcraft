@@ -62,11 +62,7 @@ impl EngineVbaHost<'_> {
             for (dc, c) in (range.start.col..=range.end.col).enumerate() {
                 let ri = r_lo + dr as i64;
                 let ci = c_lo + dc as i64;
-                let text = if ri <= r_hi && ci <= c_hi {
-                    arr.get(&[ri, ci])?.to_vba_string()?
-                } else {
-                    String::new()
-                };
+                let text = if ri <= r_hi && ci <= c_hi { arr.get(&[ri, ci])?.to_vba_string()? } else { String::new() };
                 self.write_single_cell_formula_r1c1(si, CellRef::new(r, c), &text)?;
             }
         }
@@ -310,14 +306,7 @@ fn parse_find_after(host: &EngineVbaHost<'_>, arg: Option<&Variant>, range: Rang
     range.contains(after_r.start).then_some(after_r.start)
 }
 
-fn find_matching_cell(
-    sh: &Sheet,
-    range: RangeRef,
-    after: Option<CellRef>,
-    what: &str,
-    whole_cell: bool,
-    match_case: bool,
-) -> Option<CellRef> {
+fn find_matching_cell(sh: &Sheet, range: RangeRef, after: Option<CellRef>, what: &str, whole_cell: bool, match_case: bool) -> Option<CellRef> {
     let used = sh.used_range().and_then(|u| range.intersection(&u))?;
     let needle = if match_case { what.to_string() } else { what.to_lowercase() };
 

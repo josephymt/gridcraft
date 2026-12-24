@@ -494,11 +494,7 @@ fn vba(a: &VbaArgs, io: &mut Io) -> Result<(), CliError> {
         }
         return Ok(());
     };
-    let filtered: Vec<_> = vba
-        .modules
-        .iter()
-        .filter(|m| a.module.as_ref().is_none_or(|want| m.name.eq_ignore_ascii_case(want)))
-        .collect();
+    let filtered: Vec<_> = vba.modules.iter().filter(|m| a.module.as_ref().is_none_or(|want| m.name.eq_ignore_ascii_case(want))).collect();
     if let Some(want) = &a.module
         && filtered.is_empty()
     {

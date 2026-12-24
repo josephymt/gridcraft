@@ -172,11 +172,7 @@ impl BuiltinObjects {
             BuiltinObj::RegExp(_) if lower == "execute" => self.regexp_execute(idx, args),
             BuiltinObj::Match(m) if lower == "submatches" => {
                 let sub_handle = m.sub_matches;
-                if args.is_empty() {
-                    Ok(Variant::Object(sub_handle))
-                } else {
-                    self.get_or_call(sub_handle, "item", args)
-                }
+                if args.is_empty() { Ok(Variant::Object(sub_handle)) } else { self.get_or_call(sub_handle, "item", args) }
             }
             _ => match &mut self.objects[idx] {
                 BuiltinObj::Collection(col) => collection_dispatch(col, &lower, args),
@@ -212,29 +208,19 @@ impl BuiltinObjects {
                 }
             }
             let sub_handle = self.alloc(BuiltinObj::SubMatches(sub_vals));
-            let match_handle = self.alloc(BuiltinObj::Match(RegExpMatch {
-                value: m.as_str().to_string(),
-                first_index,
-                length,
-                sub_matches: sub_handle,
-            }));
+            let match_handle =
+                self.alloc(BuiltinObj::Match(RegExpMatch { value: m.as_str().to_string(), first_index, length, sub_matches: sub_handle }));
             match_handles.push(match_handle);
         }
         Ok(Variant::Object(self.alloc(BuiltinObj::MatchCollection(match_handles))))
     }
 }
 
-fn resolve_named_args<const N: usize>(
-    names: [&str; N],
-    args: &[(Option<String>, Option<Variant>)],
-) -> Result<[Option<Variant>; N], VbaError> {
+fn resolve_named_args<const N: usize>(names: [&str; N], args: &[(Option<String>, Option<Variant>)]) -> Result<[Option<Variant>; N], VbaError> {
     let mut slots: [Option<Variant>; N] = std::array::from_fn(|_| None);
     for (pos_idx, (opt_name, opt_val)) in args.iter().enumerate() {
         let target = if let Some(name) = opt_name {
-            names
-                .iter()
-                .position(|n| n.eq_ignore_ascii_case(name))
-                .ok_or_else(|| err_runtime(448, format!("named argument `{name}` not found")))?
+            names.iter().position(|n| n.eq_ignore_ascii_case(name)).ok_or_else(|| err_runtime(448, format!("named argument `{name}` not found")))?
         } else {
             if pos_idx >= N {
                 return Err(err_runtime(450, "wrong number of arguments"));
@@ -326,11 +312,7 @@ fn dict_keys_equal(a: &Variant, b: &Variant, compare_mode: i64) -> bool {
     match (a, b) {
         (Variant::String(sa), Variant::String(sb)) => {
             if compare_mode == 1 {
-                if sa.is_ascii() && sb.is_ascii() {
-                    sa.eq_ignore_ascii_case(sb)
-                } else {
-                    sa.to_lowercase() == sb.to_lowercase()
-                }
+                if sa.is_ascii() && sb.is_ascii() { sa.eq_ignore_ascii_case(sb) } else { sa.to_lowercase() == sb.to_lowercase() }
             } else {
                 sa == sb
             }
@@ -542,11 +524,7 @@ fn translate_vbscript_replacement(repl: &str) -> String {
     out
 }
 
-fn match_collection_dispatch(
-    handles: &[ObjectHandle],
-    lower: &str,
-    args: &[(Option<String>, Option<Variant>)],
-) -> Result<Variant, VbaError> {
+fn match_collection_dispatch(handles: &[ObjectHandle], lower: &str, args: &[(Option<String>, Option<Variant>)]) -> Result<Variant, VbaError> {
     match lower {
         "count" => Ok(Variant::Int(handles.len() as i64)),
         "item" => {

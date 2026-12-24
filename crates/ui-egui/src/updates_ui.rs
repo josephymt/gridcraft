@@ -259,4 +259,11 @@ mod tests {
         }
         assert!(!result_window_shows(&Status::Idle, false));
     }
+
+    #[test]
+    fn update_app_targets_gridcraft_plus_fork() {
+        assert_eq!(crate::UPDATE_APP.name, "GridCraft+");
+        assert_eq!(crate::UPDATE_APP.repo, "josephymt/gridcraft");
+        assert_eq!(crate::UPDATE_APP.id, "gridcraft");
+    }
 }
